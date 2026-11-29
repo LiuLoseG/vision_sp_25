@@ -2,6 +2,8 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <cmath>
+
 #include "tools/logger.hpp"
 #include "tools/math_tools.hpp"
 
@@ -21,6 +23,7 @@ Shooter::Shooter(const std::string & config_path) : last_command_{false, false, 
   if (yaml["aim_tolerance_ratio_spin"])
     aim_tolerance_ratio_spin_ = yaml["aim_tolerance_ratio_spin"].as<double>();
   if (yaml["aim_spin_speed"]) aim_spin_speed_ = yaml["aim_spin_speed"].as<double>();
+  if (yaml["fire_acc_limit"]) fire_acc_limit_ = yaml["fire_acc_limit"].as<double>();
 }
 
 bool Shooter::shoot(
@@ -28,6 +31,21 @@ bool Shooter::shoot(
   const std::list<auto_aim::Target> & targets, const Eigen::Vector3d & gimbal_pos)
 {
   if (!command.control || targets.empty() || !auto_fire_) return false;
+
+  // 刚初始化/刚切换目标时状态还没收敛，此时提前量不可信，先不开火。
+  if (!targets.front().converged()) {
+    last_command_ = command;
+    return false;
+  }
+
+  // 目标正在变速（例如往返平移的端点）：匀速/匀加速预测的外推误差最大
+  if (fire_acc_limit_ > 0) {
+    const auto x = targets.front().ekf_x();
+    if (x.size() > 12 && std::hypot(x[11], x[12]) > fire_acc_limit_) {
+      last_command_ = command;
+      return false;
+    }
+  }
 
   auto target_x = targets.front().ekf_x()[0];
   auto target_y = targets.front().ekf_x()[2];

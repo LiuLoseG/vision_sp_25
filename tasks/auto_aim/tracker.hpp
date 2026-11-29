@@ -11,9 +11,18 @@
 #include "target.hpp"
 #include "tasks/omniperception/perceptron.hpp"
 #include "tools/thread_safe_queue.hpp"
+#include "uvl.hpp"
 
 namespace auto_aim
 {
+// 观测源：pnp = 每帧 solvePnP 后对位姿滤波（旧行为）；
+//        uvl = 图像灯条 UVL 观测 + 整车状态投影（awakening 方案）
+enum class Observation
+{
+  pnp,
+  uvl
+};
+
 class Tracker
 {
 public:
@@ -44,10 +53,19 @@ private:
   // EKF 过程噪声（默认与原实现一致），可由 yaml 的 ekf_acc_var / ekf_omega_acc_var 覆盖
   double acc_var_ = 100.0;
   double omega_acc_var_ = 400.0;
+  // 匀加速（CA）模型：额外估计 x/y 加速度，变速端点跟随更紧
+  bool use_ca_ = true;
+  double jerk_var_ = 200.0;
   std::string state_, pre_state_;
   Target target_;
   std::chrono::steady_clock::time_point last_timestamp_;
   ArmorPriority omni_target_priority_;
+
+  // 观测源（默认 UVL，可用 yaml 的 observation: pnp 回退到旧 PnP 链路）
+  Observation observation_ = Observation::uvl;
+  UvlParams uvl_params_;
+
+  UvlCameraContext camera_context() const;
 
   void state_machine(bool found);
 

@@ -28,6 +28,9 @@ private:
   // 目标自转时的容差比例（默认与 aim_tolerance_ratio_ 相同）及其切换阈值 rad/s
   double aim_tolerance_ratio_spin_ = 0.0;
   double aim_spin_speed_ = 3.0;
+  // 目标加速度超过该值（m/s²）时不开火：变速端点的提前量本身不可信，
+  // 打出去大概率落在命中窗口外。0 表示关闭。
+  double fire_acc_limit_ = 0.0;
 };
 }  // namespace auto_aim
 

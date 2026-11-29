@@ -5,10 +5,12 @@
 #   ./scripts/run_sim.sh                 # 默认场景（蓝方步兵3，4m 静止靶）
 #   ./scripts/run_sim.sh --config=res://configs/spin.cfg
 #   ./scripts/run_sim.sh --quit-after-seconds=60
+#   SIM_REMOTE=0 ./scripts/run_sim.sh    # 启动时自瞄开关“关闭”，完全由画面里的复选框控制
 #
 # 约定：
 #   RM_AIM_SIM_DIR  仿真器仓库根目录，默认 $HOME/rm_aim_sim
 #   GODOT_BIN       指定 Godot 可执行文件，默认让仿真器自己找 .tools/godot
+#   SIM_REMOTE      1（默认）= 启动即打开「本机自瞄控制」；0 = 启动时关闭，等你在画面里勾选
 set -euo pipefail
 
 SIM_DIR="${RM_AIM_SIM_DIR:-$HOME/rm_aim_sim}"
@@ -34,5 +36,11 @@ export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-}"
 
 # 关键：不禁用 vsync 时，窗口失焦/被遮挡会让 Godot 掉到 1Hz，
 # 状态发布和 sim_time 都远慢于实时，闭环测试结果无意义。
-# --remote：启动即打开“本机自瞄控制”，等价于窗口内按 F5
-exec "$SIM_DIR/run.sh" --max-fps 120 --disable-vsync -- --remote "$@"
+# --remote：启动即勾选「本机自瞄控制」（画面左侧云台面板的复选框）；
+#   SIM_REMOTE=0 时不加，客户端起来后只需在画面里点一下复选框即可开始自瞄。
+REMOTE_ARGS=()
+if [[ "${SIM_REMOTE:-1}" == "1" ]]; then
+  REMOTE_ARGS=(--remote)
+fi
+exec "$SIM_DIR/run.sh" --max-fps 120 --disable-vsync -- \
+  ${REMOTE_ARGS[@]+"${REMOTE_ARGS[@]}"} "$@"

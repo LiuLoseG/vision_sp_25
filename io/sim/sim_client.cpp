@@ -94,7 +94,9 @@ bool SimClient::poll_state()
   }
 
   state_ = std::move(value);
+  external_control_ = state_.at("ipc").value("enabled", false);
   last_state_ = std::chrono::steady_clock::now();
+  last_control_poll_ = last_state_;
   return true;
 }
 
@@ -115,8 +117,22 @@ bool SimClient::paused() const { return !ready() || state_.value("paused", true)
 bool SimClient::external_control() const
 {
   if (!ready()) return false;
-  const auto ipc = state_.find("ipc");
-  if (ipc == state_.end()) return false;
+  const auto now = std::chrono::steady_clock::now();
+  if (now - last_control_poll_ >= std::chrono::milliseconds(20)) {
+    external_control_ = read_external_control();
+    last_control_poll_ = now;
+  }
+  return external_control_;
+}
+
+bool SimClient::read_external_control() const
+{
+  const auto value = read_json("state.json");
+  if (value.value("protocol", "") != kProtocol || value.value("type", "") != "state")
+    return external_control_;
+
+  const auto ipc = value.find("ipc");
+  if (ipc == value.end() || !ipc->is_object()) return false;
   return ipc->value("enabled", false);
 }
 
@@ -149,7 +165,9 @@ bool SimClient::try_frame(cv::Mat & bgr, nlohmann::json & metadata)
 {
   if (request_.empty()) return false;
   if (std::chrono::steady_clock::now() - requested_ > kFrameTimeout)
-    throw std::runtime_error("等待仿真图像超时：请用图形模式（不要 --headless）运行仿真器");
+    throw std::runtime_error(
+      "等待仿真图像超时（5s）：仿真器已停止出图。常见原因是仿真器窗口被遮挡/最小化"
+      "（或使用了 --headless）；请把窗口切到前台，必要时重启仿真器");
 
   auto frame = read_json("frame.json");
   if (frame.value("request_id", "") != request_) return false;

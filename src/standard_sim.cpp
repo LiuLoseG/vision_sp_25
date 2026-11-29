@@ -30,6 +30,7 @@
 #include "tools/exiter.hpp"
 #include "tools/logger.hpp"
 #include "tools/math_tools.hpp"
+#include "tools/plotter.hpp"
 
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
@@ -97,6 +98,249 @@ struct TruthSample
   double sim_time = 0.0;
   std::vector<Eigen::Vector3d> armors;
 };
+
+// SP_SIM_EST=1：估计质量统计（判断命中率瓶颈在观测还是控制延迟）
+struct EstStats
+{
+  std::map<std::string, int> states;
+  int n_est = 0;
+  int n_wz = 0;
+  double sum_wz_err2 = 0.0;
+  double max_wz_err = 0.0;
+  // 装甲板位置误差（与坐标系/角度约定无关，直接决定能否打中）
+  int n_armor = 0;
+  double sum_armor_err2 = 0.0;
+  double max_armor_err = 0.0;
+  double min_r = 1e9, max_r = -1e9;
+  double last_angle = 0.0;
+  double last_sim_time = -1.0;
+  Eigen::Vector2d last_truth_xy = Eigen::Vector2d::Zero();
+  bool has_last_xy = false;
+  int n_pin = 0;  // r 撞限幅的次数
+  int n_frames = 0;
+  int n_no_detect = 0;
+  // 速度误差与“最近可见装甲”误差（直接决定提前量/能否打中）
+  int n_vel = 0;
+  double sum_vel_err2 = 0.0, max_vel_err = 0.0;
+  // 匀速段（真值加速度 < 1 m/s²）的横向速度误差：反映估算器本身的稳态精度
+  int n_vel_ss = 0;
+  double sum_vel_ss2 = 0.0;
+  Eigen::Vector2d last_v_true = Eigen::Vector2d::Zero();
+  bool has_last_v = false;
+  int n_vis = 0;
+  double sum_vis_err2 = 0.0, max_vis_err = 0.0;
+
+  void add_state(const std::string & state) { states[state]++; }
+
+  void add_est(
+    const std::vector<Eigen::Vector4d> & armor_xyza, const Eigen::VectorXd & x,
+    const std::vector<Eigen::Vector3d> & truth_armors, const Eigen::Vector3d & truth_center,
+    double truth_angle, double sim_time, const Eigen::Vector3d & origin)
+  {
+    min_r = std::min(min_r, x[8]);
+    max_r = std::max(max_r, x[8]);
+    if (x[8] <= 0.0501 || x[8] >= 0.4999) ++n_pin;
+
+    if (!truth_armors.empty() && !armor_xyza.empty()) {
+      double sum = 0.0;
+      double global_best = 1e9;
+      Eigen::Vector3d truth_best_pt = Eigen::Vector3d::Zero();
+      Eigen::Vector3d pred_best_pt = Eigen::Vector3d::Zero();
+      for (const auto & t : truth_armors) {
+        const Eigen::Vector3d truth = t - origin;
+        double best = 1e9;
+        Eigen::Vector3d best_pred = Eigen::Vector3d::Zero();
+        for (const auto & a : armor_xyza) {
+          const double dist = (a.head(3) - truth).norm();
+          if (dist < best) {
+            best = dist;
+            best_pred = a.head(3);
+          }
+        }
+        sum += best;
+        if (best < global_best) {
+          global_best = best;
+          truth_best_pt = truth;
+          pred_best_pt = best_pred;
+        }
+      }
+      const double err = sum / truth_armors.size();
+      sum_armor_err2 += err * err;
+      max_armor_err = std::max(max_armor_err, err);
+      ++n_armor;
+
+      // 横向（垂直视线方向）误差才是决定命中与否的量；径向深度误差不影响瞄准角。
+      Eigen::Vector3d los = (truth_best_pt).normalized();
+      const Eigen::Vector3d d = pred_best_pt - truth_best_pt;
+      const double lateral = (d - d.dot(los) * los).norm();
+      sum_vis_err2 += lateral * lateral;
+      max_vis_err = std::max(max_vis_err, lateral);
+      ++n_vis;
+    }
+
+    // 速度误差（真值速度由相邻帧真值中心差分得到，与坐标系无关）
+    const Eigen::Vector2d truth_xy(truth_center[0] - origin.x(), truth_center[1] - origin.y());
+    if (has_last_xy && sim_time > last_sim_time + 1e-4) {
+      const double dt = sim_time - last_sim_time;
+      const Eigen::Vector2d v_true = (truth_xy - last_truth_xy) / dt;
+      const Eigen::Vector2d v_est(x[1], x[3]);
+      Eigen::Vector2d dv = v_est - v_true;
+      // 只统计横向分量：提前量只关心垂直于视线的速度误差
+      const Eigen::Vector2d los2 = truth_xy.normalized();
+      dv -= dv.dot(los2) * los2;
+      const double vel_err = dv.norm();
+      sum_vel_err2 += vel_err * vel_err;
+      max_vel_err = std::max(max_vel_err, vel_err);
+      ++n_vel;
+
+      if (has_last_v) {
+        const double a_true = (v_true - last_v_true).norm() / dt;
+        if (a_true < 1.0) {
+          sum_vel_ss2 += vel_err * vel_err;
+          ++n_vel_ss;
+        }
+      }
+      last_v_true = v_true;
+      has_last_v = true;
+    }
+    last_truth_xy = truth_xy;
+    has_last_xy = true;
+
+    if (last_sim_time > 0 && sim_time > last_sim_time) {
+      const double dt = sim_time - last_sim_time;
+      const double wz_true = tools::limit_rad(truth_angle - last_angle) / dt;
+      const double wz_err = std::min(std::abs(x[7] - wz_true), std::abs(x[7] + wz_true));
+      sum_wz_err2 += wz_err * wz_err;
+      max_wz_err = std::max(max_wz_err, wz_err);
+      ++n_wz;
+    }
+    last_angle = truth_angle;
+    last_sim_time = sim_time;
+    ++n_est;
+  }
+
+  void report() const
+  {
+    std::string states_str;
+    for (const auto & kv : states) states_str += fmt::format("{}={} ", kv.first, kv.second);
+    tools::logger()->info("[估计质量] 跟踪状态计数: {}", states_str);
+    tools::logger()->info(
+      "[估计质量] 帧数={} 无检测帧={} ({:.1f}%)", n_frames, n_no_detect,
+      n_frames > 0 ? 100.0 * n_no_detect / n_frames : 0.0);
+    if (n_est == 0) return;
+    const auto rms = [](double sum, int n) { return n > 0 ? std::sqrt(sum / n) : 0.0; };
+    tools::logger()->info(
+      "[估计质量] n={} 装甲板位置 rms={:.3f}m max={:.3f}m | 可见板 rms={:.3f}m max={:.3f}m | r=[{:.3f},{:.3f}] 撞限幅={}",
+      n_est, rms(sum_armor_err2, n_armor), max_armor_err, rms(sum_vis_err2, n_vis), max_vis_err,
+      min_r, max_r, n_pin);
+    tools::logger()->info(
+      "[估计质量] 速度误差 rms={:.3f}m/s max={:.3f} | 匀速段 rms={:.3f} ({} 帧) | wz rms={:.2f}rad/s max={:.2f}",
+      rms(sum_vel_err2, n_vel), max_vel_err, rms(sum_vel_ss2, n_vel_ss), n_vel_ss,
+      rms(sum_wz_err2, n_wz), max_wz_err);
+  }
+};
+
+// 跟踪状态 -> 数值（PlotJuggler 只画数值曲线）
+int track_state_code(const std::string & state)
+{
+  if (state == "lost") return 0;
+  if (state == "detecting") return 1;
+  if (state == "tracking") return 2;
+  if (state == "temp_lost") return 3;
+  if (state == "switching") return 4;
+  return -1;
+}
+
+// 把一帧调试数据打包成**扁平 JSON**（tools::Plotter 用 UDP 发到
+// 127.0.0.1:9870，PlotJuggler 选 Streaming -> UDP Server -> JSON）。
+//
+// 曲线命名与 src/mt_auto_aim_debug.cpp / sentry_debug.cpp 对齐
+// （gimbal_yaw / cmd_yaw / armor_x ...），其余为仿真专属：
+//   est_*   滤波器状态（整车）
+//   truth_* 仿真真值，可直接看瞄准/估计误差
+//   ekf_*   EKF 内部健康度（nis / residual_* 等，取自 ekf().data）
+void publish_plot(
+  tools::Plotter & plotter, double sim_time, const Eigen::Vector3d & gimbal_pos,
+  const io::Command & command, double ff_yaw_vel, double ff_pitch_vel, size_t detected,
+  const std::string & track_state, const std::list<auto_aim::Target> & targets,
+  const nlohmann::json & sim_state)
+{
+  nlohmann::json d;
+  d["t"] = sim_time;  // 仿真时间(s)，便于落 CSV 后按真实时间轴重画
+  d["gimbal_yaw"] = gimbal_pos[0] * 57.3;
+  d["gimbal_pitch"] = gimbal_pos[1] * 57.3;
+  d["cmd_yaw"] = command.yaw * 57.3;
+  d["cmd_pitch"] = command.pitch * 57.3;
+  d["cmd_shoot"] = command.shoot ? 1 : 0;
+  d["cmd_control"] = command.control ? 1 : 0;
+  d["external_control"] = sim_state.contains("ipc") &&
+                           sim_state.at("ipc").value("enabled", false) ? 1 : 0;
+  d["ff_yaw_vel"] = ff_yaw_vel;
+  d["ff_pitch_vel"] = ff_pitch_vel;
+  d["detected"] = static_cast<double>(detected);
+  d["targets"] = static_cast<double>(targets.size());
+  d["state_code"] = track_state_code(track_state);
+
+  const auto origin = gimbal_origin(sim_state);
+  const bool has_truth = sim_state.contains("truth") && sim_state.at("truth").contains("armors");
+  std::vector<Eigen::Vector3d> truth_armors;
+  if (has_truth) {
+    for (const auto & a : sim_state.at("truth").at("armors")) {
+      const auto & c = a.at("center");
+      truth_armors.emplace_back(
+        c[0].get<double>() - origin.x(), c[1].get<double>() - origin.y(),
+        c[2].get<double>() - origin.z());
+    }
+  }
+
+  if (!targets.empty()) {
+    const auto & target = targets.front();
+    const Eigen::VectorXd x = target.ekf_x();
+    // 整车状态（与 Target 的下标定义一致）
+    static const char * names[] = {"x", "vx", "y", "vy", "z", "vz", "a", "w", "r", "l", "h",
+                                   "ax", "ay"};
+    for (int i = 0; i < x.size() && i < 13; i++) d[std::string("est_") + names[i]] = x[i];
+    d["est_a_deg"] = x[6] * 57.3;
+
+    const auto armors = target.armor_xyza_list();
+    if (!armors.empty()) {
+      d["armor_x"] = armors[0][0];
+      d["armor_y"] = armors[0][1];
+      d["armor_z"] = armors[0][2];
+      d["armor_yaw"] = armors[0][3] * 57.3;
+    }
+
+    // EKF 内部量：nis / nees / residual_yaw ... （与 debug 入口同名）
+    for (const auto & kv : target.ekf().data) d["ekf_" + kv.first] = kv.second;
+
+    // 与真值的误差（只在本机有 truth 时有效）
+    if (!truth_armors.empty()) {
+      double best_est = 1e9;
+      for (const auto & t : truth_armors) {
+        for (const auto & e : armors) best_est = std::min(best_est, (e.head(3) - t).norm());
+      }
+      if (best_est < 1e8) d["truth_armor_err"] = best_est;
+
+      // 瞄准误差：指令 yaw 与“最近真实装甲方位角”之差
+      double best_aim = 1e9;
+      for (const auto & t : truth_armors) {
+        const double bearing = std::atan2(t.y(), t.x());
+        best_aim = std::min(best_aim, std::abs(tools::limit_rad(command.yaw - bearing)));
+      }
+      if (best_aim < 1e8) d["truth_aim_err_deg"] = best_aim * 57.3;
+    }
+  }
+
+  if (sim_state.contains("stats")) {
+    const auto & s = sim_state.at("stats");
+    d["fired"] = s.value("fired", 0);
+    d["hit"] = s.value("hit", 0);
+    d["resolved"] = s.value("resolved", 0);
+    d["hit_rate"] = s.value("hit_rate", 0.0) * 100.0;
+  }
+
+  plotter.plot(d);
+}
 
 // 用出膛时刻的真值反查“这发弹本来该指向哪块装甲”，
 // 只用于离线分析命中/落地的横向误差，不参与控制。
@@ -213,7 +457,7 @@ void draw_result(
 
 }  // namespace
 
-int main(int argc, char * argv[])
+int run(int argc, char * argv[])
 {
   cv::CommandLineParser cli(argc, argv, keys);
   auto config_path = cli.get<std::string>("@config-path");
@@ -261,6 +505,13 @@ int main(int argc, char * argv[])
   double fire_acc_limit = 0.0;
   if (yaml["sim"] && yaml["sim"]["fire_acc_limit"])
     fire_acc_limit = yaml["sim"]["fire_acc_limit"].as<double>();
+  // PlotJuggler：UDP + JSON（tools::Plotter），默认 127.0.0.1:9870
+  bool plotter_enabled = true;
+  int plotter_port = 9870;
+  if (yaml["sim"]) {
+    if (yaml["sim"]["plotter"]) plotter_enabled = yaml["sim"]["plotter"].as<bool>();
+    if (yaml["sim"]["plotter_port"]) plotter_port = yaml["sim"]["plotter_port"].as<int>();
+  }
 
   const bool show = cli.has("show");
   const bool no_fire = cli.has("no-fire");
@@ -272,18 +523,30 @@ int main(int argc, char * argv[])
   // 两种检测后端共用同一条 PnP/跟踪/瞄准链：
   //   yolo        实体场地训练的网络 + 传统角点矫正
   //   traditional 纯灯条几何，适合仿真渲染画面与实体图像分布不同的场景
+  //
+  // 检测器 debug 默认关闭：打开后每帧会打 [lb]/[pair]/[detector] 十几行，
+  // 几十 fps 下轻松上百行/秒，会把 CPU/磁盘和终端刷爆（VS Code 集成终端会卡死）。
+  // 需要时用环境变量 SP_DETECTOR_DEBUG=1 或 configs/*.yaml 的 sim.detector_debug: true 打开。
+  const bool detector_debug = std::getenv("SP_DETECTOR_DEBUG") != nullptr ||
+                              (yaml["sim"] && yaml["sim"]["detector_debug"] &&
+                               yaml["sim"]["detector_debug"].as<bool>());
   std::unique_ptr<auto_aim::YOLO> yolo;
   std::unique_ptr<auto_aim::Detector> traditional;
   if (detector_backend == "traditional") {
-    traditional = std::make_unique<auto_aim::Detector>(config_path, false);
+    traditional = std::make_unique<auto_aim::Detector>(config_path, detector_debug);
   } else {
-    yolo = std::make_unique<auto_aim::YOLO>(config_path, false);
+    yolo = std::make_unique<auto_aim::YOLO>(config_path, detector_debug);
   }
-  tools::logger()->info("[Sim] 检测后端: {}", detector_backend);
+  tools::logger()->info("[Sim] 检测后端: {}{}", detector_backend, detector_debug ? "（debug）" : "");
   auto_aim::Solver solver(config_path);
   auto_aim::Tracker tracker(config_path, solver);
   auto_aim::Aimer aimer(config_path);
   auto_aim::Shooter shooter(config_path);
+
+  tools::Plotter plotter("127.0.0.1", static_cast<uint16_t>(plotter_port));
+  if (plotter_enabled)
+    tools::logger()->info(
+      "[Sim] PlotJuggler: Streaming -> UDP Server -> JSON，端口 {}", plotter_port);
 
   SimTimeMapper mapper;
   std::string calibration_key;
@@ -294,10 +557,15 @@ int main(int argc, char * argv[])
   auto last_report = Clock::now();
   auto last_command = Clock::now();
   uint64_t frames = 0, control_ticks = 0;
-
+  // 仿真画面里的「本机自瞄控制」开关状态；nullopt 表示还没读到过状态
+  std::optional<bool> last_external_control;
+  // 关闭态下的等待心跳计时
+  auto last_disabled_report = Clock::now();
   // 最近一次跟踪快照：检测低频，控制高频，两者用这个快照衔接。
   std::list<auto_aim::Target> latest_targets;
   double latest_observation_sim_time = -1.0;
+  // 上一帧检测到的装甲板数量（供 PlotJuggler 曲线使用）
+  size_t last_detected = 0;
   // 云台前馈量（角速度/角加速度），每次控制 tick 重算
   struct Feedforward
   {
@@ -313,6 +581,9 @@ int main(int argc, char * argv[])
   // 出膛诊断用：SP_SIM_ANALYZE=1 时记录真值历史（只在图形会话里有效）
   const bool analyze = std::getenv("SP_SIM_ANALYZE") != nullptr;
   std::vector<TruthSample> truth_history;
+  // 估计质量诊断：SP_SIM_EST=1 时统计位置/yaw/wz/速度误差与跟踪中断率
+  const bool est_enabled = std::getenv("SP_SIM_EST") != nullptr;
+  EstStats est_stats;
 
   while (!exiter.exit()) {
     if (duration > 0 &&
@@ -322,6 +593,33 @@ int main(int argc, char * argv[])
     if (sim.poll_state()) {
       last_state = Clock::now();
       mapper.update(sim.sim_time());
+    }
+    const bool external_control = sim.external_control();
+    if (sim.ready() && (!last_external_control.has_value() || *last_external_control != external_control)) {
+      const bool first_read = !last_external_control.has_value();
+      last_external_control = external_control;
+      if (!first_read) {
+        // 关→开 / 开→关：两种方向都要丢掉旧快照，避免用切走之前的目标继续瞄准
+        latest_targets.clear();
+        latest_observation_sim_time = -1.0;
+        command = {false, false, 0.0, 0.0};
+      }
+      tools::logger()->info(
+        "[Sim] 仿真器「本机自瞄控制」{}；{}", external_control ? "开启" : "关闭",
+        external_control ? "等待下一帧图像后恢复跟踪控制"
+                         : "已清除目标快照，不再下发指令（可在画面里随时再开）");
+    }
+    if (!external_control) {
+      // 已切回本地手动控制：不再请求图像/跟踪，也不下发指令
+      // （仿真器会拒绝非 enabled 的指令并计入 rejected，反而干扰画面统计）
+      // 每 2s 打一条心跳，避免看起来像卡死
+      if (Clock::now() - last_disabled_report > 2s) {
+        last_disabled_report = Clock::now();
+        tools::logger()->info(
+          "[Sim] 等待仿真器开启「本机自瞄控制」（画面左侧云台面板的复选框）…");
+      }
+      std::this_thread::sleep_for(2ms);
+      continue;
     }
     if (Clock::now() - last_state > 5s) {
       tools::logger()->error("[Sim] 状态停止更新，退出");
@@ -377,11 +675,37 @@ int main(int argc, char * argv[])
       const double frame_sim_time = meta.value("sim_time", sim.sim_time());
       const auto t = mapper.to_point(frame_sim_time);
 
-      auto armors = traditional ? traditional->detect(img) : yolo->detect(img);
+      auto armors = traditional ? traditional->detect(img) : yolo->detect(img, static_cast<int>(frames));
+      last_detected = armors.size();
+      if (est_enabled) {
+        ++est_stats.n_frames;
+        if (armors.empty()) ++est_stats.n_no_detect;
+      }
       auto targets = tracker.track(armors, t);
 
       latest_targets = targets;
       latest_observation_sim_time = frame_sim_time;
+
+      if (est_enabled) {
+        est_stats.add_state(tracker.state());
+        if (!targets.empty() && sim.state().contains("truth")) {
+          const auto & truth = sim.state().at("truth");
+          std::vector<Eigen::Vector3d> truth_armors;
+          if (truth.contains("armors")) {
+            for (const auto & a : truth.at("armors")) {
+              const auto & c = a.at("center");
+              truth_armors.emplace_back(
+                c[0].get<double>(), c[1].get<double>(), c[2].get<double>());
+            }
+          }
+          const auto & tc = truth.at("center");
+          const Eigen::Vector3d truth_center(
+            tc[0].get<double>(), tc[1].get<double>(), tc[2].get<double>());
+          est_stats.add_est(
+            targets.front().armor_xyza_list(), targets.front().ekf_x(), truth_armors, truth_center,
+            truth.value("angle", 0.0), frame_sim_time, gimbal_origin(sim.state()));
+        }
+      }
 
       if (analyze && sim.state().contains("truth")) {
         TruthSample sample;
@@ -496,6 +820,13 @@ int main(int argc, char * argv[])
     last_command = Clock::now();
     ++control_ticks;
 
+    // PlotJuggler：每个检测帧发一次（~检测帧率），发的是刚刚下发的这一条指令
+    if (plotter_enabled && got_new_frame) {
+      publish_plot(
+        plotter, now_sim_time, gimbal_pos, command, ff.yaw_vel, ff.pitch_vel, last_detected,
+        tracker.state(), latest_targets, sim.state());
+    }
+
     if (Clock::now() - last_report > 1s) {
       last_report = Clock::now();
       const auto stats = sim.stats();
@@ -550,5 +881,21 @@ int main(int argc, char * argv[])
     stats.value("fired", 0), stats.value("hit", 0), stats.value("resolved", 0),
     stats.value("hit_rate", 0.0) * 100);
   if (analyze) analyze_impacts(sim, truth_history);
+  if (est_enabled) est_stats.report();
   return 0;
+}
+
+int main(int argc, char * argv[])
+{
+  // 统一兜底：把运行时异常（如图像流中断）打成一行可读日志，
+  // 而不是 std::terminate 的 “terminate called ... Aborted (core dumped)”。
+  try {
+    return run(argc, argv);
+  } catch (const std::exception & e) {
+    tools::logger()->error("[Sim] 致命错误，退出：{}", e.what());
+    return 1;
+  } catch (...) {
+    tools::logger()->error("[Sim] 致命错误（未知异常），退出");
+    return 1;
+  }
 }

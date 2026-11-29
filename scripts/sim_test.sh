@@ -9,6 +9,9 @@
 #
 # 场景：static / translate_slow / translate / spin / combined / combined_hard
 # 输出：每个场景结束打印仿真端口径的 fired/hit/resolved/rate。
+#
+# 注意：本脚本会**自己启动并关闭**仿真器（每个场景重启一次，因为靶车会被打爆）。
+# 如果你已经手动开着仿真器，请改用 ./scripts/sim_client.sh（不会启停仿真器）。
 set -uo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,14 +33,28 @@ if [[ ! -x "$SIM_DIR/run.sh" ]]; then
   exit 1
 fi
 
+# 已经有仿真器在运行就不插手：可能是你自己开的，不能把它杀掉。
+if compgen -G "/dev/shm/rm_aim_sim_*/state.json" > /dev/null; then
+  cat >&2 <<'MSG'
+[sim_test] 检测到已有仿真器在运行，本脚本不做任何事。
+
+本脚本需要自己启停仿真器（每个场景重启）。两种情况请自选：
+  1) 只想接入当前开着的仿真器：./scripts/sim_client.sh [时长秒]
+  2) 想跑完整场景矩阵：先自己关掉仿真器（窗口关闭 / Ctrl+C 它那个终端），再重跑本脚本
+MSG
+  exit 1
+fi
+
 export OPENCV_UI_BACKEND="${OPENCV_UI_BACKEND:-QT5}"
 export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-}"
 
 SIM_PID=""
 cleanup() {
+  # 只结束本脚本自己启动的那一个进程（run.sh exec 成 godot，PID 不变）。
+  # 不再用 pkill -f godot：那会误杀你手动开着的仿真器。
   [[ -n "$SIM_PID" ]] && kill "$SIM_PID" 2>/dev/null
-  pkill -f "godot --path $SIM_DIR" 2>/dev/null
-  sleep 0.5
+  SIM_PID=""
+  sleep 0.3
   rm -rf /dev/shm/rm_aim_sim_default
 }
 trap cleanup EXIT

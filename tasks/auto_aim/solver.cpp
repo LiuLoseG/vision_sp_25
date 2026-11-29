@@ -64,6 +64,150 @@ void Solver::set_camera_extrinsic(
   t_camera2gimbal_ = t_camera2gimbal;
 }
 
+// UVL 观测链初始化：灯条像素长度 -> 单目距离 -> 一维 yaw 重投影搜索（无 solvePnP）
+// 返回最终的四点重投影误差（像素），用于判断初始化是否可信。
+double Solver::solve_uvl(Armor & armor) const
+{
+  // 没有灯条几何时什么也做不了，交给调用方处理
+  if (armor.points.size() != 4) return 1e9;
+
+  const double fy = camera_matrix_.at<double>(1, 1);
+  constexpr double MIN_PX = 1.0;
+
+  // 图像上左右灯条的长度
+  const double len_left = std::max(cv::norm(armor.points[0] - armor.points[3]), MIN_PX);
+  const double len_right = std::max(cv::norm(armor.points[1] - armor.points[2]), MIN_PX);
+
+  // 灯条像素中心
+  const cv::Point2f center =
+    (armor.points[0] + armor.points[1] + armor.points[2] + armor.points[3]) * 0.25F;
+  std::vector<cv::Point2f> undistorted;
+  cv::undistortPoints(
+    std::vector<cv::Point2f>{center}, undistorted, camera_matrix_, distort_coeffs_);
+  const Eigen::Vector3d ray(undistorted[0].x, undistorted[0].y, 1.0);
+  const Eigen::Vector3d ray_unit = ray.normalized();
+
+  // d 取左右灯条的均值：d = f * L / l_px（只依赖灯条高度，与装甲宽无关）
+  const double d0 = fy * LIGHTBAR_LENGTH * 2.0 / (len_left + len_right);
+
+  // 从距离得到世界系位置
+  auto xyz_in_world_of = [&](double distance) {
+    const Eigen::Vector3d xyz_in_camera = ray_unit * distance;
+    const Eigen::Vector3d xyz_in_gimbal = R_camera2gimbal_ * xyz_in_camera + t_camera2gimbal_;
+    return Eigen::Vector3d(R_gimbal2world_ * xyz_in_gimbal);
+  };
+
+  constexpr double SEARCH_RANGE_DEG = 90.0;
+
+  // 对给定装甲尺寸做「yaw 搜索 + 距离校正」，返回最终四点误差（像素）
+  auto fit = [&](ArmorType type, double & best_yaw, double & best_d) {
+    auto mean_error = [&](const Eigen::Vector3d & xyz, double yaw) {
+      const auto points = reproject_armor(xyz, yaw, type, armor.name);
+      double error = 0.0;
+      for (int i = 0; i < 4; i++) error += cv::norm(points[i] - armor.points[i]);
+      return error / 4.0;
+    };
+
+    double d = d0;
+    Eigen::Vector3d xyz = xyz_in_world_of(d);
+    // 搜索起点：从相机（云台原点）指向装甲板的方向。这与 PnP 的配对约定一致
+    // （object_points 的 +y 对应图像左侧），取反 180° 会让四点拟合直接失效。
+    const double yaw0 = std::atan2(xyz[1], xyz[0]);
+    best_yaw = yaw0;
+
+    for (int iter = 0; iter < 2; iter++) {
+      xyz = xyz_in_world_of(d);
+
+      double min_error = 1e10;
+      for (double deg = -SEARCH_RANGE_DEG; deg <= SEARCH_RANGE_DEG; deg += 1.5) {
+        const double yaw = yaw0 + deg * CV_PI / 180.0;
+        const double error = mean_error(xyz, yaw);
+        if (error < min_error) {
+          min_error = error;
+          best_yaw = yaw;
+        }
+      }
+      // 细化：必须在固定的中心附近搜索，不能边搜边更新 best_yaw（会累加成随机游走）
+      const double center = best_yaw;
+      for (double deg = -1.5; deg <= 1.5; deg += 0.05) {
+        const double yaw = center + deg * CV_PI / 180.0;
+        const double error = mean_error(xyz, yaw);
+        if (error < min_error) {
+          min_error = error;
+          best_yaw = yaw;
+        }
+      }
+
+      // 距离校正：投影灯条长度 / 实际像素长度
+      const auto points = reproject_armor(xyz, best_yaw, type, armor.name);
+      const double scale_left = cv::norm(points[0] - points[3]) / len_left;
+      const double scale_right = cv::norm(points[1] - points[2]) / len_right;
+      const double scale = tools::limit_min_max(0.5 * (scale_left + scale_right), 0.7, 1.4);
+      d *= scale;
+    }
+
+    best_d = d;
+    xyz = xyz_in_world_of(d);
+    return mean_error(xyz, best_yaw);
+  };
+
+  // 装甲尺寸（大/小）的估测不可依赖分类器：两者宽度差 70%，判错会让四点拟合失效。
+  // 直接对小/大两种尺寸各做一次拟合，取重投影误差较小者。
+  double yaw_small = 0.0, yaw_big = 0.0, d_small = d0, d_big = d0;
+  const double err_small = fit(ArmorType::small, yaw_small, d_small);
+  double err_big = 1e9;
+  const bool candidate_big = armor.type == ArmorType::big || err_small > 4.0;
+  if (candidate_big) {
+    err_big = fit(ArmorType::big, yaw_big, d_big);
+  }
+
+  ArmorType type = ArmorType::small;
+  double best_yaw = yaw_small;
+  double d = d_small;
+  double best_err = err_small;
+  if (err_big < err_small) {
+    type = ArmorType::big;
+    best_yaw = yaw_big;
+    d = d_big;
+    best_err = err_big;
+  }
+  armor.type = type;
+  best_yaw = tools::limit_rad(best_yaw);
+
+  const Eigen::Vector3d xyz_in_world = xyz_in_world_of(d);
+  armor.xyz_in_world = xyz_in_world;
+  armor.xyz_in_gimbal = R_gimbal2world_.transpose() * xyz_in_world;
+
+  // 与 reproject_armor 相同的装甲板旋转约定
+  const auto sin_yaw = std::sin(best_yaw);
+  const auto cos_yaw = std::cos(best_yaw);
+  const auto pitch = (armor.name == ArmorName::outpost) ? -15.0 * CV_PI / 180.0
+                                                       : 15.0 * CV_PI / 180.0;
+  const auto sin_pitch = std::sin(pitch);
+  const auto cos_pitch = std::cos(pitch);
+  // clang-format off
+  Eigen::Matrix3d R_armor2world {
+    {cos_yaw * cos_pitch, -sin_yaw, cos_yaw * sin_pitch},
+    {sin_yaw * cos_pitch,  cos_yaw, sin_yaw * sin_pitch},
+    {         -sin_pitch,        0,           cos_pitch}
+  };
+  // clang-format on
+
+  armor.ypr_in_world = tools::eulers(R_armor2world, 2, 1, 0);
+  armor.ypr_in_gimbal = tools::eulers(R_gimbal2world_.transpose() * R_armor2world, 2, 1, 0);
+  armor.ypd_in_world = tools::xyz2ypd(xyz_in_world);
+  armor.yaw_raw = best_yaw;
+
+  tools::logger()->debug(
+    "[Solver] UVL 初始化: d={:.3f}m yaw={:.1f}° 四点误差={:.2f}px 灯条像素={:.1f}/{:.1f} type={}", d,
+    best_yaw * 57.3, best_err, len_left, len_right,
+    armor.type == ArmorType::big ? "big" : "small");
+  if (best_err > 8.0) {
+    tools::logger()->debug("[Solver]   初始化拟合偏差较大，建议检查灯条角点/内参");
+  }
+  return best_err;
+}
+
 //solvePnP（获得姿态）
 void Solver::solve(Armor & armor) const
 {

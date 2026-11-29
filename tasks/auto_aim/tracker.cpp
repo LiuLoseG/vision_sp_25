@@ -27,6 +27,8 @@ Tracker::Tracker(const std::string & config_path, Solver & solver)
   // 自转目标的转速估计精度直接决定提前量，默认值与原实现一致（100/400）
   if (yaml["ekf_acc_var"]) acc_var_ = yaml["ekf_acc_var"].as<double>();
   if (yaml["ekf_omega_acc_var"]) omega_acc_var_ = yaml["ekf_omega_acc_var"].as<double>();
+  if (yaml["ekf_ca"]) use_ca_ = yaml["ekf_ca"].as<bool>();
+  if (yaml["ekf_jerk_var"]) jerk_var_ = yaml["ekf_jerk_var"].as<double>();
   if (yaml["image_center"] && yaml["image_center"].IsSequence() &&
       yaml["image_center"].size() == 2) {
     image_center_ = cv::Point2f(
@@ -37,6 +39,42 @@ Tracker::Tracker(const std::string & config_path, Solver & solver)
     image_center_ = cv::Point2f(
       yaml["camera_matrix"][2].as<float>(), yaml["camera_matrix"][5].as<float>());
   }
+
+  // 观测源：默认使用 UVL（无 PnP）观测模型
+  if (yaml["observation"]) {
+    observation_ = (yaml["observation"].as<std::string>() == "pnp") ? Observation::pnp
+                                                                     : Observation::uvl;
+  }
+
+  // UVL 观测/匹配参数，缺省值见 UvlParams
+  if (yaml["uvl"]) {
+    const auto uvl = yaml["uvl"];
+    auto read = [&](const char * key, double & value) {
+      if (uvl[key]) value = uvl[key].as<double>();
+    };
+    read("sigma_px_by_length", uvl_params_.sigma_px_by_length);
+    read("sigma_length_by_length", uvl_params_.sigma_length_by_length);
+    read("sigma_angle", uvl_params_.sigma_angle);
+    read("match_w_center", uvl_params_.match_w_center);
+    read("match_w_angle", uvl_params_.match_w_angle);
+    read("match_w_side_length", uvl_params_.match_w_side_length);
+    read("match_gate", uvl_params_.match_gate);
+    read("match_gate_not_init", uvl_params_.match_gate_not_init);
+  }
+
+  tools::logger()->info(
+    "[Tracker] 观测模型: {}", observation_ == Observation::uvl ? "UVL(无 PnP)" : "PnP");
+}
+
+UvlCameraContext Tracker::camera_context() const
+{
+  UvlCameraContext ctx;
+  ctx.camera_matrix = solver_.camera_matrix();
+  ctx.distort_coeffs = solver_.distort_coeffs();
+  ctx.R_camera2gimbal = solver_.R_camera2gimbal();
+  ctx.t_camera2gimbal = solver_.t_camera2gimbal();
+  ctx.R_gimbal2world = solver_.R_gimbal2world();
+  return ctx;
 }
 
 std::string Tracker::state() const { return state_; }
@@ -244,7 +282,19 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
   if (armors.empty()) return false;
 
   auto & armor = armors.front();
-  solver_.solve(armor);
+  if (observation_ == Observation::uvl && armor.points.size() == 4) {
+    // 不做 PnP：灯条几何直接给初始状态，后续由 UVL 观测收敛。
+    // 四点重投影误差过大说明这一帧的角点/尺寸不可信（例如光晕把灯条并进背景、
+    // 大/小装甲判错），从这种初值出发会让滤波长期收敛不回来，直接跳过等下一帧。
+    constexpr double MAX_INIT_ERROR_PX = 8.0;
+    if (solver_.solve_uvl(armor) > MAX_INIT_ERROR_PX) {
+      tools::logger()->debug("[Tracker] UVL 初始化质量不足，跳过本帧");
+      return false;
+    }
+  } else {
+    // 没有灯条几何（或显式要求 PnP）时才回退到 solvePnP
+    solver_.solve(armor);
+  }
 
   // 根据兵种优化初始化参数
   auto is_balance = (armor.type == ArmorType::big) &&
@@ -252,28 +302,35 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
                      armor.name == ArmorName::five);
 
   if (is_balance) {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1, 1, 1}};
+    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1e-3, 1e-3, 1e-3, 4, 4}};
     target_ = Target(armor, t, 0.2, 2, P0_dig);
   }
 
   else if (armor.name == ArmorName::outpost) {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 81, 0.4, 100, 1e-4, 0, 0}};
+    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 81, 0.4, 100, 1e-4, 0, 0, 0, 0}};
     target_ = Target(armor, t, 0.2765, 3, P0_dig);
   }
 
   else if (armor.name == ArmorName::base) {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1e-4, 0, 0}};
+    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1e-4, 0, 0, 0, 0}};
     target_ = Target(armor, t, 0.3205, 3, P0_dig);
   }
 
   else {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1, 1, 1}};
+    // 半径/高度先验必须很紧：UVL 观测在单装甲可见时对 r/l/h 几乎无信息，
+    // 先验给 1（=1m 方差）会让首帧残差直接把 r 推到负值，整车几何崩掉。
+    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1e-3, 1e-3, 1e-3, 4, 4}};
     target_ = Target(armor, t, 0.2, 4, P0_dig);
   }
 
   // 普通车辆目标的过程噪声可由 yaml 覆盖（默认值与历史实现一致）
   if (armor.name != ArmorName::outpost && armor.name != ArmorName::base)
     target_.set_process_noise(acc_var_, omega_acc_var_);
+
+  // 匀加速（CA）模型：变速端点跟随更快，默认开启（仅 UVL 链路需要时可关闭）
+  target_.set_ca_model(use_ca_, jerk_var_);
+
+  target_.set_uvl_params(uvl_params_);
 
   return true;
 }
@@ -282,25 +339,31 @@ bool Tracker::update_target(std::list<Armor> & armors, std::chrono::steady_clock
 {
   target_.predict(t);
 
+  if (observation_ == Observation::uvl) {
+    // UVL 观测不需要分类器给出的编号：直接对每块（已按敌方颜色过滤的）装甲板做
+    // 几何门控匹配，匹配成功就以图像灯条观测更新整车状态。
+    // 仿真/实车的小装甲编号分类都不可靠，按编号过滤会丢掉大量有效观测
+    // （实测 2m/s 平移时有 27% 的帧因此被判为 temp_lost，只能开环预测）。
+    const auto ctx = camera_context();
+    int matched = 0;
+    for (auto & armor : armors) {
+      if (armor.points.size() != 4) continue;
+      if (target_.update_uvl(armor, ctx)) ++matched;
+    }
+    return matched > 0;
+  }
+
   int found_count = 0;
-  double min_x = 1e10;  // 画面最左侧
   for (const auto & armor : armors) {
     if (armor.name != target_.name || armor.type != target_.armor_type) continue;
     found_count++;
-    min_x = armor.center.x < min_x ? armor.center.x : min_x;
   }
 
   if (found_count == 0) return false;
 
   for (auto & armor : armors) {
-    if (
-      armor.name != target_.name || armor.type != target_.armor_type
-      //  || armor.center.x != min_x
-    )
-      continue;
-
+    if (armor.name != target_.name || armor.type != target_.armor_type) continue;
     solver_.solve(armor);
-
     target_.update(armor);
   }
 

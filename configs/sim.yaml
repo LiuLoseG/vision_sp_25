@@ -25,6 +25,11 @@ sim:
   # 帧间是否也持续下发控制指令。默认 false：仿真云台在“每帧一次 + 角速度前馈”
   # 下跟随最稳，帧间重复下发反而引入抖动（实测命中率 61% → 41%）。
   high_rate_control: false
+  # PlotJuggler 实时曲线：UDP + JSON 发到 127.0.0.1:<plotter_port>。
+  # PlotJuggler 侧：Streaming -> UDP Server -> Message protocol 选 JSON -> 端口 9870。
+  # 每个检测帧发一次（~30Hz），无接收端时数据被静默丢弃，不影响运行。
+  plotter: true
+  plotter_port: 9870
 
 #####-----神经网络参数-----#####
 yolo_name: yolov5
@@ -72,6 +77,26 @@ outpost_max_temp_lost_count: 75
 # 图像中心像素坐标（跟踪器优先选择靠近中心的装甲板）
 image_center: [720, 540]
 
+#####-----观测模型参数-----#####
+# pnp = 旧链路（每帧 solvePnP 后对位姿滤波）；uvl = 图像灯条 UVL 观测（无 PnP）
+observation: uvl
+# 平移：匀加速(CA)模型，用 jerk 方差推进（x/y 加速度是状态的一部分）
+ekf_jerk_var: 200
+# 旋转：wz 的先验收紧到 50，正面装甲时 yaw 几乎不可观测，松先验会让 yaw 游走
+ekf_omega_acc_var: 50
+# 仅用于 z 方向（非 CA 通道）
+ekf_acc_var: 100
+
+uvl:
+  sigma_px_by_length: 0.1        # 灯条中心像素噪声 = 比例 * 灯条像素长度
+  sigma_length_by_length: 0.3    # 灯条长度噪声 = 比例 * 灯条像素长度
+  sigma_angle: 0.2               # 灯条倾角噪声 (rad)
+  match_w_center: 5.0
+  match_w_angle: 10.0
+  match_w_side_length: 1.0
+  match_gate: 300.0
+  match_gate_not_init: 1000.0
+
 #####-----aimer参数-----#####
 yaw_offset: 0 # degree
 pitch_offset: 0 # degree
@@ -94,6 +119,9 @@ aim_tolerance_ratio: 0.8
 # 纯平移不能收紧（云台有稳态滞后，收紧后直接打不出弹：62% -> 26%）。
 aim_tolerance_ratio_spin: 0.4
 aim_spin_speed: 3.0
+# 目标加速度估计超过该值（m/s²）时不开火：往返平移的变速端点提前量本身不可信，
+# 打出去大概率落在命中窗口外。0 表示关闭。
+fire_acc_limit: 3.0
 
 #####-----相机-----#####
 camera_name: "sim"

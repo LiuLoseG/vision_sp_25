@@ -65,6 +65,19 @@ min_detect_count: 5
 max_temp_lost_count: 15
 outpost_max_temp_lost_count: 150
 
+#####-----观测模型参数-----#####
+# pnp = 旧链路（每帧 solvePnP 后对位姿滤波）；uvl = 图像灯条 UVL 观测（无 PnP）
+observation: uvl
+uvl:
+  sigma_px_by_length: 0.1        # 灯条中心像素噪声 = 比例 * 灯条像素长度
+  sigma_length_by_length: 0.3    # 灯条长度噪声 = 比例 * 灯条像素长度
+  sigma_angle: 0.2               # 灯条倾角噪声 (rad)
+  match_w_center: 5.0
+  match_w_angle: 10.0
+  match_w_side_length: 1.0
+  match_gate: 300.0
+  match_gate_not_init: 1000.0
+
 #####-----aimer参数-----#####
 yaw_offset: 0 # degree -2.5
 pitch_offset: 1.5 # degree 2

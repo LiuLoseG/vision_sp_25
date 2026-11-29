@@ -21,25 +21,58 @@ cmake --build build -j8 --target standard_sim
 
 ## 二、跑一次
 
-两个终端，都从各自仓库根目录启动：
+### 2.1 手动开关（推荐，调试时用这套）
+
+仿真器的**启动和关闭完全由你自己控制**，客户端脚本不会去碰它。
 
 ```bash
-# 终端一：启动仿真器（脚本会加 --max-fps 120 --disable-vsync）
+# 终端一：自己启动仿真器，窗口保持开着
+#   （关掉窗口 / 在那个终端 Ctrl+C 即可结束）
 ./scripts/run_sim.sh --config=$PWD/configs/sim/static.cfg
 
-# 终端二：接入本仓库自瞄
-./build/standard_sim configs/sim.yaml --duration=30
+# 终端二：接入并跑，脚本不会启停仿真器
+./scripts/sim_client.sh            # 一直跑，Ctrl+C 优雅退出（会先停火）
+./scripts/sim_client.sh 30         # 跑 30 秒自动退出，仿真器继续开着，可以反复接入
+./scripts/sim_client.sh 0 --show   # 打开 OpenCV 检测/瞄准窗口
 ```
 
-一键跑完整场景矩阵（自动起停仿真器）：
+`sim_client.sh` 会自动探测 `/dev/shm/rm_aim_sim_*/state.json` 找到通道；有多个仿真器时用
+`RM_AIM_SIM_CHANNEL=<名>` 指定。它只做一件事：`exec build/standard_sim configs/sim.yaml --channel=<名>`。
+
+### 仿真画面里的「本机自瞄控制」开关
+
+客户端连上后会立刻打印当前开关状态，之后每次切换也会打印（便于确认点击是否生效）：
+
+```text
+[Sim] 仿真器「本机自瞄控制」开启；等待下一帧图像后恢复跟踪控制
+[Sim] 仿真器「本机自瞄控制」关闭；已清除目标快照，不再下发指令（可在画面里随时再开）
+[Sim] 等待仿真器开启「本机自瞄控制」（画面左侧云台面板的复选框）…    # 关闭态每 2s 一条
+```
+
+- **关闭**：清空目标快照，不再请求图像、不再下发指令，画面统计里 `本机指令/拒绝` 不会增长
+  （仿真器本来也会拒绝非 enabled 的指令并计入 `rejected`）。
+- **开启**：丢掉切换前的旧快照，等一帧新图像后重新检测/跟踪/控制，避免用旧目标继续瞄。
+- 开关状态由仿真器以 60Hz 写进 `state.json` 的 `ipc.enabled`；客户端以 ≤20ms 的间隔独立重读，
+  不依赖图像帧时序。
+- 点按钮后**仿真器控制台**也会打印 `[sim] 本机自瞄控制 -> 开启/关闭（session=...）`。
+  如果客户端没有对应日志，先看这一行：没有它说明点击没进到 `bridge`，
+  有它但客户端没反应说明两边通道不一致（用 `RM_AIM_SIM_CHANNEL` 对齐）。
+- 客户端退出不会关闭仿真器。
+
+### 2.2 自动起停（跑矩阵/回归用）
 
 ```bash
-./scripts/sim_test.sh all 30          # 静止 / 平移 1m/s / 平移 2m/s / 自转
+./scripts/sim_test.sh all 30          # 静止 / 平移 1m/s / 平移 2m/s / 自转 / 复合×2
 ./scripts/sim_test.sh translate 40    # 只测一个场景
-./build/standard_sim configs/sim.yaml --show   # 打开检测/瞄准窗口
 ```
 
+这个脚本会**自己启动并关闭**仿真器（每个场景重启一次，因为靶车 500 发命中就会被打爆）。
+所以它启动时会检查：若检测到已有仿真器在运行（`/dev/shm/rm_aim_sim_*/state.json`），
+会直接退出并提示改用 `sim_client.sh`，**不会**去杀你自己开的那个进程。
+
 `standard_sim` 选项：`--channel=<名>` 覆盖通道、`--no-fire` 只跟踪、`--duration=<秒>` 运行时长、`--show` 显示窗口。
+
+> 想看实时曲线：先开 PlotJuggler（Streaming → UDP Server → JSON → 9870），详见 §6.5。
 
 ## 三、场景配置
 
@@ -154,9 +187,11 @@ $$ \theta_{tol} = \min\left(\theta_{fixed},\ \arctan\frac{w/2 \cdot r}{d}\right)
 | 环境变量 | 作用 |
 |---|---|
 | `SP_SIM_EKF=1` | 每秒打印 EKF 中心/速度、指令角、云台角、真值角 |
+| `SP_SIM_EST=1` | 结束时打印估计质量：跟踪状态计数、无检测帧比例、可见板横向误差、横向速度误差、wz 误差 |
 | `SP_SIM_ANALYZE=1` | 结束时按 hit/ground/expired 分组打印**横向瞄准误差**统计（见 5.2）|
 | `SP_SIM_DUMP=<dir>` | 每 N 帧落盘原始图像（`SP_SIM_DUMP_EVERY` 控制间隔）|
 | `SP_DETECTOR_DEBUG=1` | 打印灯条/配对/分类的接受与拒绝原因 |
+| `SP_DETECTOR_DUMP=<dir>` | 落盘二值图与原始图（排查灯条检测）|
 
 辅助脚本：
 
@@ -177,6 +212,46 @@ python3 tools/sim_impact_report.py
 
 `sim_impact_report.py` 的弹着点分析只对**静止目标**可靠：仿真 `truth` 只保留当前时刻的
 装甲位置，与弹丸出膛时刻不对应。
+
+### 6.5 PlotJuggler 实时曲线
+
+`standard_sim` 已接入 `tools::Plotter`：**UDP + JSON → 127.0.0.1:9870**，每个检测帧发
+一次（~30Hz），没有接收端时数据被静默丢弃，不影响运行。
+
+```bash
+sudo snap install plotjuggler          # 本机 apt 没有这个包
+```
+
+PlotJuggler 侧 4 步：
+
+1. 左上 **Streaming** → 选 **UDP Server**
+2. **Port = 9870**（与 `tools::Plotter` 默认端口一致）
+3. **Message protocol = JSON**
+4. 点 **Start**（先启动接收端，再跑 `standard_sim`；UDP 没有握手）
+
+关闭或改端口：`configs/sim.yaml` → `sim.plotter: false` / `sim.plotter_port: 9870`。
+
+下发的曲线（45 项，扁平 key）：
+
+| 分组 | key |
+|---|---|
+| 时间/开关 | `t`（仿真秒）、`state_code`（0 lost / 1 detecting / 2 tracking / 3 temp_lost / 4 switching）、`detected`、`targets` |
+| 云台/指令 | `gimbal_yaw`、`gimbal_pitch`、`cmd_yaw`、`cmd_pitch`、`cmd_shoot`、`cmd_control`、`ff_yaw_vel`、`ff_pitch_vel`（角度均为度）|
+| 整车状态 | `est_x/est_vx/est_y/est_vy/est_z/est_vz/est_a_deg/est_w/est_r/est_l/est_h/est_ax/est_ay` |
+| 观测/估计 | `armor_x`、`armor_y`、`armor_z`、`armor_yaw` |
+| EKF 健康度 | `ekf_nis`、`ekf_nis_fail`、`ekf_nees`、`ekf_nees_fail`、`ekf_recent_nis_failures`、`ekf_residual_yaw/pitch/distance/angle` |
+| 真值对比 | `truth_aim_err_deg`（指令 yaw − 最近真实装甲方位角）、`truth_armor_err`（估计装甲到最近真实装甲的 3D 距离）|
+| 命中统计 | `fired`、`hit`、`resolved`、`hit_rate` |
+
+调参时最常用的三条：`gimbal_yaw` vs `cmd_yaw`（跟随/滞后）、`truth_aim_err_deg`（实际瞄准
+精度）、`est_w` + `truth_aim_err_deg`（自转提前量是否过关）。
+
+仓库里的 `mpc_layout.xml` / `buff_layout.xml` 是上游 ROS 版布局，曲线名带前导 `/`
+（`/gimbal_yaw`），与本仓库的扁平 key 不匹配，直接加载可能是空面板——手动拖曲线后
+`File → Save Layout` 覆盖即可。
+
+> UDP/JSON 默认用**到达时间**做横轴，`t` 只是一条普通曲线。需要严格按 `t` 对齐时先
+> `CSV Exporter` 落盘，再离线按 `t` 作 X 轴。
 
 ## 七、已知坑
 

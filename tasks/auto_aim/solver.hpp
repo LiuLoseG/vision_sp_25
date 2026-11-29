@@ -24,8 +24,16 @@ public:
   Eigen::Matrix3d R_camera2gimbal() const { return R_camera2gimbal_; }
   Eigen::Vector3d t_camera2gimbal() const { return t_camera2gimbal_; }
   cv::Mat camera_matrix() const { return camera_matrix_; }
+  const cv::Mat & distort_coeffs() const { return distort_coeffs_; }
 
+  // 常规观测：单帧 solvePnP + yaw 搜索
   void solve(Armor & armor) const;
+
+  // UVL 观测链的初始化：完全不调用 solvePnP，
+  // 用灯条像素长度给出单目距离，再对装甲板 yaw 做一维重投影搜索；
+  // 只用于给出目标初始状态，后续观测全部由 Target 的 UVL 观测模型完成。
+  // 返回四点重投影误差（像素），> 阈值说明初始化不可信。
+  double solve_uvl(Armor & armor) const;
 
   std::vector<cv::Point2f> reproject_armor(
     const Eigen::Vector3d & xyz_in_world, double yaw, ArmorType type, ArmorName name) const;

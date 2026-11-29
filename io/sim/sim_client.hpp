@@ -76,11 +76,14 @@ private:
   std::string sequence_session_;
   int64_t sequence_ = 0;
   uint64_t request_count_ = 0;
+  mutable bool external_control_ = false;
+  mutable std::chrono::steady_clock::time_point last_control_poll_;
 
   std::chrono::steady_clock::time_point last_state_;
   std::chrono::steady_clock::time_point requested_;
 
   nlohmann::json read_json(const char * filename) const;
+  bool read_external_control() const;
   void write_json(const char * filename, const nlohmann::json & value) const;
   static void read_all(int fd, void * output, size_t bytes);
   static nlohmann::json context(const nlohmann::json & packet);
