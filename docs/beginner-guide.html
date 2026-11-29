@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>从零读懂 sp_vision_25 · 视觉小白入门手册</title>
+<style>
+  :root{
+    --bg:#f5f7fa; --card:#fff; --ink:#1b2028; --ink2:#4d5a6b; --line:#e1e6ec;
+    --blue:#1e6feb; --blue-l:#eaf2ff; --blue-d:#1450ad;
+    --green:#0f766e; --green-l:#e6f7f4;
+    --orange:#b45309; --orange-l:#fff6e8;
+    --red:#b42318; --red-l:#fdecea;
+    --purple:#6d28d9; --purple-l:#f3ecff;
+    --grey-l:#f2f5f9;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);line-height:1.78;font-size:15.2px;
+    font-family:system-ui,-apple-system,"Segoe UI","Noto Sans CJK SC","Source Han Sans SC",sans-serif}
+  code,pre,.mono{font-family:"JetBrains Mono","Cascadia Code",Consolas,"Noto Sans Mono CJK SC",monospace}
+
+  .wrap{display:grid;grid-template-columns:252px minmax(0,1fr);gap:26px;max-width:1460px;margin:0 auto;padding:0 22px 90px}
+  nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:26px 6px 26px 0;font-size:13.2px}
+  nav.toc h4{margin:0 0 8px;font-size:11.5px;letter-spacing:.14em;color:var(--ink2);text-transform:uppercase}
+  nav.toc .grp{margin:14px 0 4px;font-size:11.5px;letter-spacing:.1em;color:#8b97a8;font-weight:700}
+  nav.toc a{display:block;padding:4px 9px;border-radius:7px;color:var(--ink2);text-decoration:none;border-left:2px solid transparent}
+  nav.toc a:hover{background:#e9edf2;color:var(--ink)}
+  nav.toc a.active{color:var(--blue);border-left-color:var(--blue);background:var(--blue-l);font-weight:650}
+  main{min-width:0;padding-top:22px}
+
+  header.hero{background:linear-gradient(140deg,#132a1f,#12403a 55%,#0d3b55);color:#fff;
+    border-radius:18px;padding:36px 38px;margin-bottom:26px;box-shadow:0 14px 42px rgba(13,27,42,.2)}
+  header.hero .tag{display:inline-block;font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;
+    background:rgba(255,255,255,.14);padding:4px 10px;border-radius:999px;margin-bottom:12px}
+  header.hero h1{margin:0 0 10px;font-size:29px;line-height:1.3;font-weight:760}
+  header.hero p{margin:0;color:#c8dcd6;font-size:14.4px;max-width:880px}
+  header.hero .chips{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}
+  header.hero .chips span{font-size:12.3px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);
+    padding:4px 11px;border-radius:999px}
+
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px 30px;margin-bottom:22px;
+    box-shadow:0 1px 3px rgba(20,30,50,.05)}
+  section > h2{margin:0 0 6px;font-size:21.5px;font-weight:730;display:flex;align-items:center;gap:11px}
+  section > h2 .num{flex:none;width:32px;height:32px;border-radius:9px;background:var(--blue);color:#fff;
+    display:grid;place-items:center;font-size:14.5px;font-weight:700}
+  section > .lead{color:var(--ink2);margin:0 0 18px;font-size:14.4px}
+  h3{font-size:16.5px;margin:26px 0 10px;font-weight:720}
+  h3::before{content:"";display:inline-block;width:4px;height:14px;background:var(--blue);border-radius:2px;margin-right:8px;vertical-align:-2px}
+  h4{font-size:14px;margin:18px 0 6px;color:#31435c}
+  p{margin:9px 0}
+  ul,ol{margin:9px 0;padding-left:22px}
+  li{margin:5px 0}
+
+  pre{background:#0e1726;color:#dce7f5;padding:13px 15px;border-radius:9px;overflow-x:auto;font-size:12.8px;line-height:1.62;margin:10px 0}
+  pre .c{color:#7b8da6} pre .k{color:#7dd3fc} pre .s{color:#a5e8a0}
+  code.inl{background:#eef1f6;padding:1px 6px;border-radius:5px;font-size:12.9px;color:#0f3d8a}
+
+  table{width:100%;min-width:680px;border-collapse:collapse;margin:12px 0;font-size:13.4px}
+  .tw{overflow-x:auto;margin:12px 0}
+  .tw > table{margin:0}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+  th{background:#eff3f8;font-weight:650;font-size:12.8px}
+  tbody tr:nth-child(even){background:#fafbfd}
+  td code{font-size:12.4px}
+
+  /* 流水线 */
+  .pipeline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0;padding:14px 16px;
+    background:#fbfcfe;border:1px solid var(--line);border-radius:12px}
+  .pipeline .st{font-size:12.6px;border:1px solid #d8e0e9;border-radius:9px;padding:5px 10px;background:#fff;color:#31435c}
+  .pipeline .st b{display:block;font-size:12.9px;color:#0e2550}
+  .pipeline .st small{color:#7c8ba1;font-size:11.5px}
+  .pipeline .ar{color:#93a2b5;font-weight:700}
+
+  /* 概念卡 */
+  .concept{border:1px solid var(--line);border-radius:13px;margin:14px 0;overflow:hidden;background:#fff}
+  .concept > .ch{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:10px 15px;
+    background:linear-gradient(180deg,#f7f9fc,#eef3f9);border-bottom:1px solid var(--line)}
+  .concept > .ch .no{flex:none;width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff;
+    font-size:12px;font-weight:700;display:grid;place-items:center}
+  .concept > .ch .nm{font-size:14.6px;font-weight:730;color:#0e2550}
+  .concept > .ch .en{font-size:11.7px;color:#7c8ba1;font-family:monospace}
+  .concept > .cb{padding:12px 16px 14px;font-size:13.9px}
+  .concept > .cb > *:first-child{margin-top:0}
+  .concept > .cb > *:last-child{margin-bottom:0}
+  .analogy{background:var(--orange-l);border-left:4px solid var(--orange);border-radius:0 9px 9px 0;
+    padding:9px 13px;margin:10px 0;font-size:13.4px}
+  .analogy b{color:#8a4a06}
+  .where{background:var(--blue-l);border-left:4px solid var(--blue);border-radius:0 9px 9px 0;
+    padding:9px 13px;margin:10px 0;font-size:13.3px}
+  .where b{color:var(--blue-d)}
+
+  /* 幕（故事） */
+  .act{position:relative;margin:0 0 4px;padding:12px 0 12px 46px;border-left:2px solid #dbe4ef;margin-left:14px}
+  .act:last-child{border-left-color:transparent}
+  .act::before{content:attr(data-a);position:absolute;left:-15px;top:14px;width:28px;height:28px;border-radius:50%;
+    background:#fff;border:2px solid var(--purple);color:#5b21b6;font-size:12px;font-weight:700;
+    display:grid;place-items:center;font-family:monospace}
+  .act .at{font-size:15px;font-weight:730;color:#0e2550}
+  .act .at .f{font-family:monospace;font-size:11.6px;color:#7c8ba1;font-weight:500;margin-left:7px}
+  .act .ad{font-size:13.8px;color:#3d4a5c;margin-top:3px}
+  .act .bad{margin-top:6px;font-size:13.1px;color:#8e2116;background:#fdf3f2;border-radius:8px;padding:6px 10px}
+
+  /* 实验盒 */
+  .exp{border:1px solid #d8c8f8;background:#fbf8ff;border-radius:12px;padding:12px 16px;margin:14px 0}
+  .exp .eh{font-size:14.2px;font-weight:730;color:#5b21b6;margin-bottom:6px}
+  .exp .er{display:grid;grid-template-columns:64px 1fr;gap:5px 10px;font-size:13.4px;margin:4px 0}
+  .exp .er b{color:#7c8ba1;font-weight:650;font-size:12.2px;padding-top:2px}
+  .exp pre{margin:8px 0}
+
+  .callout{border-left:4px solid var(--orange);background:var(--orange-l);border-radius:0 10px 10px 0;padding:11px 15px;margin:13px 0;font-size:13.8px}
+  .callout.blue{border-color:var(--blue);background:var(--blue-l)}
+  .callout.red{border-color:var(--red);background:var(--red-l)}
+  .callout.green{border-color:var(--green);background:var(--green-l)}
+  .callout b{color:#0e2550}
+
+  .kv{display:grid;grid-template-columns:86px 1fr;gap:6px 10px;font-size:13.8px;margin:8px 0}
+  .kv b{color:#6b7a8d;font-weight:650;font-size:12.7px;padding-top:2px}
+
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .three{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  @media(max-width:1050px){.two,.three{grid-template-columns:1fr}}
+  .box{border:1px solid var(--line);border-radius:10px;padding:11px 14px;font-size:13.6px;background:#fcfdfe}
+  .box h6{margin:0 0 6px;font-size:12.5px;letter-spacing:.06em;color:#6b7a8d;text-transform:uppercase}
+
+  .day{border:1px solid var(--line);border-radius:12px;padding:12px 15px;margin:10px 0;background:#fcfdfe}
+  .day .dh{display:flex;align-items:center;gap:9px;margin-bottom:5px}
+  .day .dh .d{background:#0e2550;color:#fff;font-size:11.8px;font-weight:700;padding:2px 9px;border-radius:999px}
+  .day .dh .t{font-size:14px;font-weight:720;color:#0e2550}
+
+  .skip{border:1px solid #f3c9c4;background:#fdf5f4;border-radius:10px;padding:10px 14px;margin:10px 0;font-size:13.5px}
+  .skip b{color:#8e2116}
+
+  /* 层级图 */
+  .depmap{display:flex;flex-direction:column;gap:2px;margin:14px 0;padding:14px 16px;
+    background:#fbfcfe;border:1px solid var(--line);border-radius:12px}
+  .tier{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .tier .tl{flex:none;width:46px;font-size:11.4px;color:#8b97a8;font-weight:700}
+  .nd{font-family:"JetBrains Mono",Consolas,monospace;font-size:12.4px;border:1px solid #d8e0e9;
+    border-radius:8px;padding:4px 9px;background:#fff;color:#31435c}
+  .nd.app{background:#f3ecff;border-color:#d8c8f8;color:#5b21b6}
+  .nd.algo{background:#f0f6ff;border-color:#b9cdf5;color:#15417f}
+  .nd.hw{background:#fff3ea;border-color:#f0c9a0;color:#8a4a06}
+  .nd.tool{background:#eafaf7;border-color:#b8e5dc;color:#0b5c55}
+  .nd.ext{background:#f4f6f9;color:#5b6b7f}
+  .note{font-size:12.2px;color:#7c8ba1}
+  .down{font-size:11.8px;color:#93a2b5;padding-left:54px;line-height:1.5}
+
+  footer{color:#6b7a8d;font-size:12.8px;text-align:center;padding:16px 0}
+  @media(max-width:900px){
+    .wrap{grid-template-columns:1fr;padding:0 14px 60px}
+    nav.toc{position:static;height:auto;max-height:38vh;overflow-y:auto;
+      border-bottom:1px solid var(--line);padding:12px 0}
+    section{padding:20px 18px}
+    header.hero{padding:26px 22px}
+    header.hero h1{font-size:24px}
+  }
+  @media print{nav.toc{display:none}.wrap{grid-template-columns:1fr}section{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav class="toc">
+  <h4>目录</h4>
+  <div class="grp">开始</div>
+  <a href="#b0">0 · 怎么用这份文档</a>
+  <a href="#b1">1 · 一句话：这仓库在干什么</a>
+  <a href="#b2">2 · 先建立 3 个心智模型</a>
+  <div class="grp">必备概念</div>
+  <a href="#b3">3 · 十一个概念（白话版）</a>
+  <div class="grp">完整故事</div>
+  <a href="#b4">4 · 自瞄七幕剧</a>
+  <a href="#b5">5 · 打符五幕剧</a>
+  <a href="#b6">6 · 哨兵三句话</a>
+  <div class="grp">仓库地图</div>
+  <a href="#b7">7 · 把仓库当工厂</a>
+  <a href="#b8">8 · 读代码路线（5 天）</a>
+  <div class="grp">动手</div>
+  <a href="#b9">9 · 六个入门实验</a>
+  <a href="#b10">10 · 报错翻译表</a>
+  <a href="#b11">11 · 术语表</a>
+  <a href="#b12">12 · 下一步</a>
+</nav>
+
+<main>
+
+<header class="hero">
+  <span class="tag">sp_vision_25 · Beginner Guide</span>
+  <h1>从零读懂这个视觉仓库</h1>
+  <p>假设你昨天刚加入战队：不知道 PnP 是什么、不知道卡尔曼滤波干嘛、打开 <code>tasks/</code> 一脸懵。
+     这份文档只做一件事——用生活里的比喻和一条完整的故事线，把这一万多行代码讲成你能复述出来的流程。</p>
+  <div class="chips">
+    <span>不需要高数基础</span>
+    <span>不需要先学 OpenCV</span>
+    <span>从"一张照片"讲到"云台转多少度"</span>
+    <span>配 6 个可动手实验</span>
+  </div>
+</header>
+
+<!-- ======================================================= -->
+<section id="b0">
+  <h2><span class="num">0</span>怎么用这份文档</h2>
+  <p class="lead">按顺序读，不要跳。第 3 节的概念是后面所有内容的地基；第 4 节是全篇核心，建议读两遍。</p>
+
+  <div class="two">
+    <div class="box">
+      <h6>建议读法</h6>
+      <ol style="margin:4px 0">
+        <li>先读 1、2 节，知道"输入是什么、输出是什么"。</li>
+        <li>3 节每个概念只需看懂<b>类比</b>，看不懂公式没关系。</li>
+        <li>4 节跟着七幕剧走一遍，遇到不懂的概念回 3 节查。</li>
+        <li>7、8 节教你在仓库里找到对应代码。</li>
+        <li>9 节动手改参数，看现象变化，这才是真正学会。</li>
+      </ol>
+    </div>
+    <div class="box">
+      <h6>三份配套文档</h6>
+      <ul style="margin:4px 0">
+        <li><code>beginner-guide.html</code>（本页）：从零建立直觉。</li>
+        <li><code>dataflow.html</code>：目录职责、调用链、配置映射（查字典用）。</li>
+        <li><code>modules.html</code> / <code>principle.html</code>：模块细节与物理原理（进阶）。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout blue">
+    <b>先记住一句话：</b>这个仓库不做"人工智能研究"，它做的是<b>把摄像头画面变成云台角度</b>的实时工程。
+    所有复杂名词，最终都服务于"让云台转对方向、在正确时机开火"。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b1">
+  <h2><span class="num">1</span>一句话：这仓库在干什么</h2>
+  <p class="lead">这是 RoboMaster 比赛机器人的视觉程序。它让机器人自己能"看见"对手，并把瞄准结果交给云台和发射机构。</p>
+
+  <div class="pipeline">
+    <span class="st"><b>输入</b><small>相机画面（BGR 图像）</small></span><span class="ar">＋</span>
+    <span class="st"><b>输入</b><small>云台姿态、弹速、模式（来自 C 板）</small></span><span class="ar">→</span>
+    <span class="st"><b>处理</b><small>检测目标 → 算三维位置 → 预测运动 → 算瞄准角</small></span><span class="ar">→</span>
+    <span class="st"><b>输出</b><small>yaw、pitch 角度 + 是否开火</small></span>
+  </div>
+
+  <p>三种典型任务，共用同一套骨架：</p>
+  <div class="three">
+    <div class="box"><h6>自瞄</h6>打对手机器人身上的<b>装甲板</b>。目标会移动、会旋转、会躲。</div>
+    <div class="box"><h6>打符</h6>打场地中央的<b>能量机关</b>（旋转的大风车），扇叶上有可击打的目标板。</div>
+    <div class="box"><h6>哨兵</h6>一台机器人装 4 个相机看四面八方，自己选目标、丢目标后自己找回来。</div>
+  </div>
+
+  <div class="analogy" style="margin-top:16px">
+    <b>整体类比：</b>这就是一个"射击游戏里的自动瞄准外挂"，只不过：
+    眼睛是工业相机，手是云台电机，大脑是这份代码，神经是 CAN 总线和串口。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b2">
+  <h2><span class="num">2</span>先建立 3 个心智模型</h2>
+
+  <h3>模型一：视觉 = 从 2D 猜 3D</h3>
+  <p>照片是平面的，但世界是立体的。视觉要回答的是："这个框在画面里，那它在真实世界中离我多远、偏左还是偏右？"</p>
+  <div class="analogy"><b>类比：</b>看一张门框照片，如果你知道真实的门高 2 米，就能反推出拍照的人离门多远。装甲板的真实尺寸是已知的（大装甲板/小装甲板），这就是视觉能测距的依据。</div>
+
+  <h3>模型二：软件 = 一条流水线</h3>
+  <p>每一帧图像都走一遍固定流水线，模块之间只通过几种数据结构传递（照片、装甲板、目标、命令）。改了上游，下游的现象就会变。</p>
+  <div class="pipeline">
+    <span class="st"><b>Camera</b><small>照片</small></span><span class="ar">→</span>
+    <span class="st"><b>YOLO</b><small>装甲板框+角点</small></span><span class="ar">→</span>
+    <span class="st"><b>Solver</b><small>世界坐标</small></span><span class="ar">→</span>
+    <span class="st"><b>Tracker</b><small>目标状态</small></span><span class="ar">→</span>
+    <span class="st"><b>Aimer</b><small>yaw/pitch</small></span><span class="ar">→</span>
+    <span class="st"><b>CBoard</b><small>CAN 帧</small></span>
+  </div>
+
+  <h3>模型三：参数 = 配方</h3>
+  <p><code>configs/*.yaml</code> 是每台机器人的"配方"：颜色、相机标定、模型路径、灵敏度。同一份代码，换一份 yaml 就是另一台车。</p>
+  <div class="callout"><b>重要习惯：</b>调参前先复制一份 yaml（例如 <code>cp configs/standard3.yaml configs/my.yaml</code>），永远不要在原配置上乱改。</div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b3">
+  <h2><span class="num">3</span>十一个概念（白话版）</h2>
+  <p class="lead">每个概念只讲三件事：是什么、像什么、在本仓库哪里出现。公式看不懂可以直接跳过。</p>
+
+  <div class="concept">
+    <div class="ch"><span class="no">1</span><span class="nm">图像与像素</span><span class="en">image / pixel</span></div>
+    <div class="cb">
+      <p>相机每帧给你一个 <code class="inl">cv::Mat</code>，可以理解成"高×宽 的彩色格子表"，每格是 BGR 三个 0~255 的数。</p>
+      <div class="analogy"><b>类比：</b>十字绣的布，一格一针。所有算法都是在这些格子上找规律。</div>
+      <div class="where"><b>代码：</b><code>io::Camera::read(img, t)</code> 返回图像与时间戳；后面所有模块都吃这张图。</div>
+    </div>
+  </div>
+
+  <div class="concept">
+    <div class="ch"><span class="no">2</span><span class="nm">相机内参与畸变</span><span class="en">camera matrix / distortion</span></div>
+    <div class="cb">
+      <p>每个镜头都有"焦距、光心、畸变"三个属性。内参矩阵告诉你"画面中心在哪、1 米远处的 1 米物体占多少像素"。</p>
+      <div class="analogy"><b>类比：</b>同一个人戴不同度数的眼镜，看到的世界大小不同。内参就是这副眼镜的度数，必须先量出来。</div>
+      <div class="where"><b>代码：</b>yaml 里的 <code class="inl">camera_matrix</code>、<code class="inl">distort_coeffs</code>，由 <code>calibration/calibrate_camera</code> 标定得到，<code>auto_aim::Solver</code> 使用。</div>
+    </div>
+  </div>
+
+  <div class="concept">
+    <div class="ch"><span class="no">3</span><span class="nm">坐标系链</span><span class="en">pixel → camera → gimbal → world</span></div>
+    <div class="cb">
+      <p>同一个点有四种"地址"：在照片上的像素位置、相对相机的位置、相对云台的位置、相对赛场的位置。视觉的任务就是在这些地址之间换算。</p>
+      <div class="analogy"><b>类比：</b>快递地址：第几排第几列（像素）→ 几号楼（相机）→ 哪个小区（云台）→ 哪个城市（世界）。</div>
+      <div class="where"><b>代码：</b><code>R_camera2gimbal</code>、<code>t_camera2gimbal</code>（相机相对云台的安装位置/朝向）、<code>R_gimbal2imubody</code>（云台相对 IMU 本体的安装旋转）、实时四元数 <code>q</code>。全部在 <code>Solver</code> 里组合。</div>
+    </div>
+  </div>
+
+  <div class="concept">
+    <div class="ch"><span class="no">4</span><span class="nm">PnP：从照片反推三维位姿</span><span class="en">Perspective-n-Point</span></div>
+    <div class="cb">
+      <p>已知物体上几个点的真实三维坐标，又知道它们在照片上的像素坐标，就能解出"物体相对相机的位置和朝向"。装甲板正好有 4 个角点，所以能用。</p>
+      <div class="analogy"><b>类比：</b>看到照片里一张 A4 纸的四个角，纸的真实大小已知 → 能算出纸离你多远、倾斜多少、朝哪边。</div>
+      <pre><span class="c"># 一句话版本（不用背）</span>
+s · [u, v, 1]ᵀ  =  K · [R | t] · [X, Y, Z, 1]ᵀ
+  像素坐标          内参    外参（要解的东西）    世界坐标</pre>
+      <div class="where"><b>代码：</b><code>auto_aim::Solver::solve(armor)</code>，由 <code>Tracker</code> 在更新目标时调用（<code>tracker.cpp</code> 内部）。</div>
+    </div>
+  </div>
+
+  <div class="concept">
+    <div class="ch"><span class="no">5</span><span class="nm">目标检测（YOLO）</span><span class="en">object detection</span></div>
+    <div class="cb">
+      <p>神经网络一眼扫过整张图，输出一堆"框"：每个框带类别和置信度。本仓库的模型还会额外输出<b>角点</b>。</p>
+      <div class="analogy"><b>类比：</b>老师批改试卷，先圈出每道题的位置（框），再写题目类型（类别）。</div>
+      <div class="where"><b>代码：</b><code>tasks/auto_aim/yolos/</code> 下三套实现，由 <code>yolo.cpp</code> 按 yaml 的 <code>yolo_name</code> 选择。</div>
+    </div>
+  </div>
+
+  <div class="concept">
+    <div class="ch"><span class="no">6</span><span class="nm">关键点</span><span class="en">keypoints</span></div>
+    <div class="cb">
+      <p>除了框，模型还会告诉你"框里四个角分别在哪"。自瞄要 4 个角点做 PnP；打符要 6 个点确定扇叶形状和圆心。</p>
+      <div class="analogy"><b>类比：</b>不是只告诉你"这里有一张桌子"，而是把四条桌腿的位置都标出来，这样你才能算出桌子朝向。</div>
+      <div class="where"><b>代码：</b>自瞄 <code>Armor::points[4]</code>；打符 <code>FanBlade::points[6]</code>。</div>
+    </div>
+  </div>
+
+  <div class="concept">
+    <div class="ch"><span class="no">7</span><span class="nm">分类网络</span><span class="en">classification</span></div>
+    <div class="cb">
+      <p>第二个小网络，只干一件事：把装甲板图案缩成 32×32 灰度图，判断它是几号（one~five / sentry / outpost / base）。</p>
+      <div class="analogy"><b>类比：</b>门牌号识别器。检测器负责"找到门"，分类器负责"读出门牌号"。</div>
+      <div class="where"><b>代码：</b><code>tasks/auto_aim/classifier.cpp</code> + <code>assets/tiny_resnet.onnx</code>。注意：<b>只有传统检测器和 yolov8 分支用</b>；yolov5/yolo11 模型自己就能输出编号。</div>
+    </div>
+  </div>
+
+  <div class="concept">
+    <div class="ch"><span class="no">8</span><span class="nm">卡尔曼滤波</span><span class="en">Kalman filter / EKF</span></div>
+    <div class="cb">
+      <p>检测结果会抖、会被遮挡、会丢帧。滤波器做两件事循环往复：<b>预测</b>（按上次速度推测现在在哪）和<b>更新</b>（用这次检测纠正预测）。</p>
+      <div class="analogy"><b>类比：</b>蒙眼接球。你根据球速猜它现在到哪了（预测），听到"啪"的一声（观测）再修正判断。只靠猜会漂，只靠听会断，两者结合才稳。</div>
+      <p>本仓库用 11 个数字描述一个目标（不必背，混个眼熟即可）：</p>
+      <pre>x,  y,  z      旋转中心的位置（米）
+vx, vy, vz     三轴速度（米/秒）
+a              当前装甲板的角度（弧度）
+w              整车角速度（弧度/秒）
+r              装甲板到旋转中心的半径（米）
+l, h           两块装甲板的半径差 / 高度差</pre>
+      <div class="where"><b>代码：</b><code>tasks/auto_aim/target.cpp</code>（11 维 EKF）、<code>tools/extended_kalman_filter.*</code>（通用实现）。</div>
+    </div>
+  </div>
+
+  <div class="concept">
+    <div class="ch"><span class="no">9</span><span class="nm">状态机（跟踪的"心理活动"）</span><span class="en">state machine</span></div>
+    <div class="cb">
+      <p>追踪器不会看到一个框就打，它有自己的状态：</p>
+      <pre>lost（没目标） → detecting（连续看到几帧，先观察） → tracking（锁定，可开火）
+                     ↑                                   │
+                     └──── temp_lost（暂时丢失，等一等） ◀─┘</pre>
+      <div class="analogy"><b>类比：</b>在人群中找朋友：没看到（lost）→ 好像看到了，再看两眼（detecting）→ 确认了，盯着（tracking）→ 他被挡住了一下，先别放弃（temp_lost）→ 一直找不到才重新找（lost）。</div>
+      <div class="where"><b>代码：</b><code>tasks/auto_aim/tracker.cpp</code>。门限来自 yaml：连续 <code>min_detect_count=5</code> 帧才进入 tracking；连续丢 <code>max_temp_lost_count=15</code> 帧才放弃（前哨站放宽到 75）。</div>
+    </div>
+  </div>
+
+  <div class="concept">
+    <div class="ch"><span class="no">10</span><span class="nm">弹道与提前量</span><span class="en">trajectory / lead</span></div>
+    <div class="cb">
+      <p>子弹会受重力下坠，飞行还要时间。所以要"抬一点枪口"（pitch 补偿），并且打目标<b>未来</b>的位置（提前量）。</p>
+      <div class="analogy"><b>类比：</b>往远处扔纸团要往上抛；打移动的球要往球的前方打。</div>
+      <div class="where"><b>代码：</b><code>tools/trajectory.*</code>（不考虑空气阻力的抛体模型）、<code>tasks/auto_aim/aimer.cpp</code>（迭代求飞行时间）。</div>
+    </div>
+  </div>
+
+  <div class="concept">
+    <div class="ch"><span class="no">11</span><span class="nm">控制命令与两条通道</span><span class="en">CAN / serial</span></div>
+    <div class="cb">
+      <p>最终输出只有 4 个有效信息：<code class="inl">control</code>（要不要控制）、<code class="inl">shoot</code>（要不要开火）、<code class="inl">yaw</code>、<code class="inl">pitch</code>。</p>
+      <ul>
+        <li><b>CBoard（CAN 总线）</b>：步兵/哨兵/无人机用，同时从 C 板收云台四元数、弹速、比赛模式。</li>
+        <li><b>Gimbal（串口）</b>：MPC 方案用，直接下发角度+角速度+角加速度。</li>
+      </ul>
+      <div class="where"><b>代码：</b><code>io/command.hpp</code>、<code>io/cboard.cpp</code>、<code>io/gimbal/gimbal.cpp</code>。</div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b4">
+  <h2><span class="num">4</span>自瞄七幕剧：一帧图像的完整旅程</h2>
+  <p class="lead">以 <code>src/standard.cpp</code> 为准。这是全仓最短、最适合入门的闭环，主循环不到 30 行。</p>
+
+  <div class="act" data-a="1">
+    <div class="at">拍照：拿到一张图和时间戳<span class="f">src/standard.cpp · io::Camera::read</span></div>
+    <div class="ad">相机每来一帧就唤醒主循环。同时从 C 板取"这张图拍摄时云台朝哪"（四元数，用前后两帧插值对齐）。</div>
+    <div class="bad">如果时间戳对不上 → 明明瞄准了却打偏，因为用"现在的云台角度"去解算"过去的画面"。</div>
+  </div>
+
+  <div class="act" data-a="2">
+    <div class="at">找装甲板：YOLO 输出框、角点、颜色、编号<span class="f">yolo.cpp → yolos/yolov5.cpp</span></div>
+    <div class="ad">输入整张图，输出一个 <code class="inl">std::list&lt;Armor&gt;</code>。每个 <code class="inl">Armor</code> 里有：框、四个角点、置信度、红/蓝、几号、大/小装甲板。</div>
+    <div class="bad">框都没有 → 先查 <code>enemy_color</code>、<code>min_confidence</code>、曝光；框有但名字乱 → 分类问题（传统/yolov8 分支）或模型类别顺序不对。</div>
+  </div>
+
+  <div class="act" data-a="3">
+    <div class="at">量位置：PnP 把角点变成世界坐标<span class="f">Tracker 内部调用 Solver::solve</span></div>
+    <div class="ad">用四个角点的像素位置 + 装甲板真实尺寸 + 相机标定，算出装甲板在赛场坐标系里的 <code class="inl">xyz</code> 和朝向 <code class="inl">ypr</code>。</div>
+    <div class="bad">绿色重投影点不贴装甲板 → 标定错了（内参/手眼/云台安装角），不是 YOLO 的锅。</div>
+  </div>
+
+  <div class="act" data-a="4">
+    <div class="at">猜运动：状态机 + 11 维卡尔曼滤波<span class="f">tasks/auto_aim/tracker.cpp · target.cpp</span></div>
+    <div class="ad">先把目标"盯住"（连续 5 帧），再估计它是一个绕中心旋转的整车：中心在哪、转多快、半径多少。即使这一帧被挡住，也能靠预测撑十几帧。</div>
+    <div class="bad">瞄准点抖 / 目标一跳一跳 → 滤波参数（Q/R）或检测跳变；刚看到就打 → 状态机还没进 tracking。</div>
+  </div>
+
+  <div class="act" data-a="5">
+    <div class="at">选打哪块板：考虑小陀螺和朝向<span class="f">Aimer::choose_aim_point</span></div>
+    <div class="ad">一辆车有 4 块装甲板。要选"现在最容易打中"的那块：正在朝我转来的（coming）还是转走的（leaving），以及转速是否超过阈值。</div>
+    <div class="bad">总是打转走的那块 → <code>comming_angle / leaving_angle / decision_speed</code> 需要按实车调。</div>
+  </div>
+
+  <div class="act" data-a="6">
+    <div class="at">算提前量与抬枪角<span class="f">Aimer::aim · tools::Trajectory</span></div>
+    <div class="ad">先预测子弹飞到那一刻目标在哪，再算重力下坠需要抬多少。因为"飞行时间"又取决于"打多远"，所以用循环迭代几次收敛。</div>
+    <div class="bad">固定打低/打高 → <code>pitch_offset</code>；远距离偏 → 弹速 <code>bullet_speed</code> 是否实时正确。</div>
+  </div>
+
+  <div class="act" data-a="7">
+    <div class="at">下发命令：CAN 帧发给 C 板<span class="f">io::CBoard::send</span></div>
+    <div class="ad">把 <code class="inl">control / shoot / yaw / pitch</code> 打包成 CAN 帧。至此这一帧结束，下一帧重新开始。</div>
+    <div class="bad">云台不动 → CAN 通不通（<code>cboard_test</code>）；云台动但不开火 → <code>Shooter</code> 判定不满足（注意 <code>standard</code> 这个入口本身不调用 Shooter）。</div>
+  </div>
+
+  <div class="callout">
+    <b>记住这七幕的顺序，你就掌握了 80% 的仓库：</b>
+    <code class="inl">Camera → YOLO → Solver → Tracker → Aimer → CBoard</code>。
+    打符只是把中间换成 <code class="inl">Buff_Detector → Buff_Solver → Buff_Target → Buff_Aimer</code>。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b5">
+  <h2><span class="num">5</span>打符五幕剧（能量机关）</h2>
+  <p class="lead">骨架和自瞄一样，但目标从"装甲板"变成"旋转的扇叶"，难点从"预测平移"变成"预测旋转"。</p>
+
+  <div class="act" data-a="1">
+    <div class="at">检测扇叶：6 个关键点<span class="f">tasks/auto_buff/yolo11_buff.cpp</span></div>
+    <div class="ad">模型输出 4 个框坐标 + 1 个分数 + 6 个关键点（共 17 行）。关键点 5 大致是扇叶中心，6 用来指向能量机关圆心。</div>
+    <div class="bad">点乱飞 → 权重与 <code>NUM_POINTS=6</code> 不匹配，或换模型后没改代码。</div>
+  </div>
+
+  <div class="act" data-a="2">
+    <div class="at">找圆心：用扇叶几何关系反推<span class="f">Buff_Detector::get_r_center</span></div>
+    <div class="ad">扇叶到圆心的距离是固定的。代码用第 5/6 点做经验推算，再用二值化+轮廓修正，得到转速中心。</div>
+    <div class="bad">蓝点（圆心）不在能量机关中心 → 关键点顺序不对或扇叶检测偏。</div>
+  </div>
+
+  <div class="act" data-a="3">
+    <div class="at">解算 + 估计转速<span class="f">buff_solver · buff_target</span></div>
+    <div class="ad">PnP 求出圆心和扇叶姿态；再用 EKF/正弦拟合估计"现在转到哪、转多快"，小符大符模型不同。</div>
+  </div>
+
+  <div class="act" data-a="4">
+    <div class="at">预测命中时刻<span class="f">auto_buff::Aimer</span></div>
+    <div class="ad">按 <code class="inl">predict_time</code> 往前推，算出子弹到达时扇叶会转到哪，瞄准那个位置。</div>
+    <div class="bad">总是打在扇叶后面 → 调大 <code>predict_time</code>；打不中且乱 → 转速估计还没收敛。</div>
+  </div>
+
+  <div class="act" data-a="5">
+    <div class="at">控制开火节奏<span class="f">fire_gap_time</span></div>
+    <div class="ad">大符小符转速不同，连发间隔不同（例如 0.52s / 0.70s），由 yaml 配置。</div>
+    <div class="bad">注意：用没有 <code>fire_gap_time</code> 的配置跑打符会直接报错，请用 <code>standard3/standard4/uav/ascento</code>。</div>
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b6">
+  <h2><span class="num">6</span>哨兵三句话</h2>
+  <div class="box" style="font-size:14.2px">
+    <p><b>①</b> 前面一台工业相机正常自瞄；另外 4 路 USB 相机看侧面和后面。</p>
+    <p><b>②</b> <code class="inl">Decider</code> 决定打谁（排除无敌敌人、按优先级排序），<code class="inl">Perceptron</code> 并行跑 4 路相机。</p>
+    <p><b>③</b> 主相机跟丢时，用其他相机的检测结果把云台"转回去"；同时通过 ROS2 把目标信息发给导航。</p>
+  </div>
+  <p style="color:#6b7a8d;font-size:13.4px">这部分依赖最多，建议把自瞄完全弄懂后再看 <code class="inl">tasks/omniperception/</code> 与 <code class="inl">src/sentry.cpp</code>。</p>
+</section>
+
+<!-- ======================================================= -->
+<section id="b7">
+  <h2><span class="num">7</span>把仓库当工厂来记</h2>
+  <p class="lead">目录名很抽象，换个比喻就好记了：</p>
+
+  <div class="depmap">
+    <div class="tier"><span class="tl">总控室</span><span class="nd app">src/</span><span class="note">每个文件是一条生产线的启动开关，决定今天生产什么（自瞄/打符/哨兵）</span></div>
+    <div class="down">▼ 下达生产指令</div>
+    <div class="tier"><span class="tl">车间</span><span class="nd algo">tasks/</span><span class="note">真正干活的工人：检测、解算、跟踪、决策</span></div>
+    <div class="down">▼ 需要原料和运输</div>
+    <div class="tier"><span class="tl">门卫/司机</span><span class="nd hw">io/</span><span class="note">相机取像、CAN 收发电报、串口通信——只搬运，不动脑</span></div>
+    <div class="down">▼ 使用公共工具</div>
+    <div class="tier"><span class="tl">工具箱</span><span class="nd tool">tools/</span><span class="note">尺子、计算器、记录本：数学、滤波、日志、画图</span></div>
+    <div class="down">▼ 外部供应</div>
+    <div class="tier"><span class="tl">供应商</span><span class="nd ext">OpenCV / OpenVINO / Eigen / 相机 SDK</span></div>
+  </div>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>目录</th><th>工厂角色</th><th>一句话作用</th><th>小白什么时候会碰它</th></tr></thead>
+      <tbody>
+        <tr><td><code>assets/</code></td><td>原料仓库</td><td>模型权重（.xml/.bin/.onnx）和离线回放素材</td><td>换模型时；几乎不用改代码</td></tr>
+        <tr><td><code>configs/</code></td><td>配方本</td><td>每台机器人的颜色、模型、标定、灵敏度</td><td><b>最常改</b>：调参、换车</td></tr>
+        <tr><td><code>docs/</code></td><td>说明书</td><td>你现在看的这几份 HTML</td><td>忘了流程时回来查</td></tr>
+        <tr><td><code>io/</code></td><td>门卫 + 司机</td><td>相机、C 板、串口云台、USB 相机、ROS2</td><td>换硬件、相机打不开时</td></tr>
+        <tr><td><code>tasks/auto_aim/</code></td><td>自瞄车间</td><td>检测、分类、解算、跟踪、瞄准、开火判定</td><td>调自瞄效果时</td></tr>
+        <tr><td><code>tasks/auto_buff/</code></td><td>打符车间</td><td>扇叶检测、圆心拟合、转速预测</td><td>调打符效果时</td></tr>
+        <tr><td><code>tasks/omniperception/</code></td><td>哨兵车间</td><td>多相机调度、目标选择、丢失找回</td><td>做哨兵时</td></tr>
+        <tr><td><code>src/</code></td><td>总控室</td><td>每个文件一个 main，把车间串起来</td><td>想知道"程序从哪开始跑"</td></tr>
+        <tr><td><code>tests/</code></td><td>试车场</td><td>用视频回放或单独硬件验证</td><td><b>调参第一站</b></td></tr>
+        <tr><td><code>tools/</code></td><td>工具箱</td><td>EKF、轨迹、日志、绘图、线程容器</td><td>想加通用功能时</td></tr>
+        <tr><td><code>calibration/</code></td><td>量具室</td><td>标定相机、手眼、机器人-世界关系</td><td>换相机/换安装位置后</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout green">
+    <b>记住两条依赖规则就够了：</b>
+    ① <code class="inl">src</code> 往下调用所有层，<code class="inl">tasks</code> 不认识 <code class="inl">src</code>；
+    ② <code class="inl">io</code> 只管搬运，算法不要写进 <code class="inl">io</code>，硬件细节不要写进 <code class="inl">tasks</code>。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b8">
+  <h2><span class="num">8</span>读代码路线：5 天，每天 1~2 小时</h2>
+  <p class="lead">不要从 <code>solver.cpp</code> 或 <code>planner.cpp</code> 开始读，会被数学劝退。按下面的顺序，每天都有可验证的收获。</p>
+
+  <div class="day">
+    <div class="dh"><span class="d">Day 1</span><span class="t">通读主循环（只看骨架）</span></div>
+    <p>文件：<code class="inl">src/standard.cpp</code>（约 80 行）。目标：能画出 7 个方框的流水线，知道每一步的输入输出变量名。</p>
+  </div>
+  <div class="day">
+    <div class="dh"><span class="d">Day 2</span><span class="t">检测：YOLO 怎么选、怎么解析</span></div>
+    <p>文件：<code class="inl">yolo.cpp</code>（策略选择）→ <code class="inl">yolos/yolov5.cpp</code> 的 <code class="inl">detect()</code> 和 <code class="inl">parse()</code>。<br>
+       目标：能说清"1×25200×22 的输出"每一段是什么（角点、置信度、颜色、编号）。</p>
+  </div>
+  <div class="day">
+    <div class="dh"><span class="d">Day 3</span><span class="t">跟踪：状态机（先不看 EKF 公式）</span></div>
+    <p>文件：<code class="inl">tracker.cpp</code> 的 <code class="inl">state_machine()</code>、<code class="inl">set_target()</code>、<code class="inl">update_target()</code>。<br>
+       目标：能解释 lost/detecting/tracking/temp_lost 的切换条件；知道 <code class="inl">Solver::solve</code> 是在这里被调用的。</p>
+  </div>
+  <div class="day">
+    <div class="dh"><span class="d">Day 4</span><span class="t">瞄准：选板 + 弹道</span></div>
+    <p>文件：<code class="inl">aimer.cpp</code> 的 <code class="inl">choose_aim_point()</code> 与 <code class="inl">aim()</code>；<code class="inl">tools/trajectory.cpp</code>。<br>
+       目标：理解为什么要预测未来位置、为什么要迭代飞行时间、<code class="inl">yaw_offset/pitch_offset</code> 加在哪。</p>
+  </div>
+  <div class="day">
+    <div class="dh"><span class="d">Day 5</span><span class="t">下发：命令怎么变成云台动作</span></div>
+    <p>文件：<code class="inl">io/command.hpp</code>、<code class="inl">io/cboard.cpp</code>（CAN 帧构造 + <code class="inl">imu_at</code> 时间插值）。<br>
+       目标：知道 <code class="inl">yaw/pitch</code> 的单位是弧度、<code class="inl">shoot</code> 是谁决定的（<code class="inl">Shooter</code>）。</p>
+  </div>
+
+  <h3>先跳过的文件（不是不重要，是现在读性价比低）</h3>
+  <div class="skip">
+    <b>暂时跳过：</b><code>solver.cpp</code> 的优化细节、<code>planner/</code>（TinyMPC）、<code>multithread/</code>、<code>tasks/omniperception/</code>、<code>buff_solver.cpp</code> 的 PnP 数学。
+    <br><b>原因：</b>它们建立在前面五天的概念之上；先会用、再懂原理，不容易放弃。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b9">
+  <h2><span class="num">9</span>六个入门实验（改参数 → 看现象 → 理解原因）</h2>
+  <p class="lead">全部可以离线完成，不需要机器人。每次都先备份配置。</p>
+
+  <div class="exp">
+    <div class="eh">实验 0：编译并用 demo 跑通</div>
+    <div class="er"><b>做什么</b><span><code>cmake -B build &amp;&amp; make -C build -j$(nproc)</code>，然后 <code>./build/auto_aim_test configs/demo.yaml assets/demo/demo</code></span></div>
+    <div class="er"><b>预期</b><span>弹出 "reprojection" 窗口，画面里有装甲板框和绿色四点；按 <code>q</code> 退出。</span></div>
+    <div class="er"><b>为什么</b><span>demo.avi 是录好的视频，demo.txt 提供每帧云台姿态，所以不需要相机也能跑完整链路。</span></div>
+  </div>
+
+  <div class="exp">
+    <div class="eh">实验 1：把敌人颜色改反</div>
+    <div class="er"><b>改哪里</b><span><code>configs/demo.yaml</code> 的 <code>enemy_color: "blue"</code> → <code>"red"</code></span></div>
+    <div class="er"><b>预期</b><span>大部分框消失，或只剩红色装甲板的框。</span></div>
+    <div class="er"><b>为什么</b><span>检测后会按颜色过滤；颜色错 = 目标全被当成"队友"扔掉。这是新手最常犯的错误之一。</span></div>
+  </div>
+
+  <div class="exp">
+    <div class="eh">实验 2：降低置信度门槛</div>
+    <div class="er"><b>改哪里</b><span><code>min_confidence: 0.8</code> → <code>0.3</code></span></div>
+    <div class="er"><b>预期</b><span>框变多，出现更多"误检"（背景、观众席、其他灯条）。</span></div>
+    <div class="er"><b>为什么</b><span>门槛越低越"宁可错杀"，但后面的跟踪和开火逻辑会被垃圾目标干扰。实际比赛要在"不漏"和"不误"之间取舍。</span></div>
+  </div>
+
+  <div class="exp">
+    <div class="eh">实验 3：打开 ROI（只处理画面一块区域）</div>
+    <div class="er"><b>改哪里</b><span><code>use_roi: false</code> → <code>true</code>，并把 <code>roi</code> 的 x/y/width/height 设成目标常出现的区域</span></div>
+    <div class="er"><b>预期</b><span>ROI 外的目标全部消失；帧率略微上升。</span></div>
+    <div class="er"><b>为什么</b><span>裁掉无关区域能减少误检、提高速度，代价是"视野变窄"。代码会自动把 ROI 内坐标换算回原图（<code>offset_</code>）。</span></div>
+  </div>
+
+  <div class="exp">
+    <div class="eh">实验 4：换检测模型（yolov5 → yolo11）</div>
+    <div class="er"><b>改哪里</b><span><code>yolo_name: yolov5</code> → <code>"yolo11"</code>（模型路径配置里已经有）</span></div>
+    <div class="er"><b>预期</b><span>仍能检测，但速度/框的质量可能不同。</span></div>
+    <div class="er"><b>为什么</b><span><code>yolo.cpp</code> 会按名字实例化不同实现，输出解析和类别数都不同（v5 是 22 行，v11 是 50 行 / 38 类）。</span></div>
+    <div class="er"><b>注意</b><span>不要选 <code>yolov8</code>：现有 <code>yolov8.xml</code> 输入是 416，而代码按 640 预处理，加载会失败。</span></div>
+  </div>
+
+  <div class="exp">
+    <div class="eh">实验 5：关掉传统法角点矫正</div>
+    <div class="er"><b>改哪里</b><span><code>use_traditional: true</code> → <code>false</code></span></div>
+    <div class="er"><b>预期</b><span>框仍在，但四角点可能更"飘"；重投影绿点没那么贴合。</span></div>
+    <div class="er"><b>为什么</b><span>yolov5 分支会用传统灯条法再修一次角点，提高 PnP 精度；关掉后完全依赖网络输出。</span></div>
+  </div>
+
+  <div class="callout red">
+    <b>实验安全线：</b>以上实验全部在离线 demo 上做。涉及开火的参数（<code>auto_fire</code>、<code>first_tolerance</code>、<code>fire_gap_time</code>）不要在实车上随手改。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b10">
+  <h2><span class="num">10</span>报错翻译表（看到这些别慌）</h2>
+
+  <div class="tw">
+    <table>
+      <thead><tr><th>你看到的</th><th>白话翻译</th><th>先做什么</th></tr></thead>
+      <tbody>
+        <tr><td><code>Unknown yolo name: xxx</code></td><td>yaml 里的模型名字拼错了</td><td>只能写 <code>yolov5 / yolov8 / yolo11</code></td></tr>
+        <tr><td><code>Cannot open .../assets/xxx.xml</code></td><td>找不到模型文件</td><td>确认在仓库根目录运行；<code>.xml</code> 和 <code>.bin</code> 要放一起</td></tr>
+        <tr><td><code>Cannot set tensor shape ...</code></td><td>模型输入尺寸和代码写死的不一样</td><td>查模型输入（yolov8 是 416，代码按 640）</td></tr>
+        <tr><td><code>Unknown camera_name: xxx</code></td><td>yaml 的相机型号不支持</td><td>只支持 <code>hikrobot / mindvision</code></td></tr>
+        <tr><td>画面里一个框都没有</td><td>检测器完全没工作</td><td>依次查：颜色 → 置信度 → ROI → 曝光 → 模型是否加载成功</td></tr>
+        <tr><td>框有，但绿点不贴装甲板</td><td>解算/标定问题，不是检测问题</td><td>检查 <code>camera_matrix</code>、<code>R_camera2gimbal</code>、<code>t_camera2gimbal</code></td></tr>
+        <tr><td>云台不动</td><td>命令没发出去或没被接收</td><td>先跑 <code>./build/cboard_test configs/xxx.yaml</code></td></tr>
+        <tr><td>打符一启动就抛 yaml 异常</td><td>配置缺少 <code>fire_gap_time</code></td><td>换 <code>standard3/standard4/uav/ascento</code> 的配置</td></tr>
+        <tr><td>没有 <code>sentry</code> 这个可执行文件</td><td>没装 ROS2，CMake 自动跳过</td><td>正常现象；不做哨兵可以忽略</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b11">
+  <h2><span class="num">11</span>术语表</h2>
+  <div class="tw">
+    <table>
+      <thead><tr><th>术语</th><th>English</th><th>一句话解释</th></tr></thead>
+      <tbody>
+        <tr><td>装甲板</td><td>armor plate</td><td>机器人身上贴数字的板子，是自瞄目标</td></tr>
+        <tr><td>灯条</td><td>light bar</td><td>装甲板两侧发光条，传统法靠它找板</td></tr>
+        <tr><td>关键点</td><td>keypoint</td><td>模型输出的特定点（角点/扇叶点）</td></tr>
+        <tr><td>PnP</td><td>Perspective-n-Point</td><td>由 2D 点 + 已知 3D 尺寸反推位姿</td></tr>
+        <tr><td>重投影</td><td>reprojection</td><td>把算出来的 3D 点再投影回图像，检查贴不贴合</td></tr>
+        <tr><td>EKF</td><td>Extended Kalman Filter</td><td>带非线性模型的卡尔曼滤波</td></tr>
+        <tr><td>小陀螺</td><td>spinning</td><td>机器人高速自转，装甲板轮流朝向对手</td></tr>
+        <tr><td>提前量</td><td>lead</td><td>瞄准目标未来位置而不是当前位置</td></tr>
+        <tr><td>能量机关 / 符</td><td>power rune / buff</td><td>场地中央旋转的机关，打中扇叶得分</td></tr>
+        <tr><td>扇叶</td><td>fan blade</td><td>能量机关上带目标板的旋转叶片</td></tr>
+        <tr><td>四元数</td><td>quaternion</td><td>表示三维旋转的 4 个数，避免万向锁</td></tr>
+        <tr><td>yaw / pitch</td><td>yaw / pitch</td><td>水平转角 / 俯仰角</td></tr>
+        <tr><td>CAN</td><td>CAN bus</td><td>下位机通信总线，步兵/哨兵用它收发</td></tr>
+        <tr><td>ROI</td><td>region of interest</td><td>只处理画面中的一块区域</td></tr>
+        <tr><td>NMS</td><td>non-maximum suppression</td><td>把重叠的重复框去掉</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="b12">
+  <h2><span class="num">12</span>下一步</h2>
+  <div class="two">
+    <div class="box">
+      <h6>想再深入</h6>
+      <ul style="margin:4px 0">
+        <li><code>docs/dataflow.html</code>：目录职责、调用链、yaml → 类映射、排错速查。</li>
+        <li><code>docs/modules.html</code>：每个模块的接口与算法对照。</li>
+        <li><code>docs/principle.html</code>：物理/几何原理推导。</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h6>推荐练习</h6>
+      <ul style="margin:4px 0">
+        <li>用纸笔默画一次自瞄七幕剧，标出数据结构名。</li>
+        <li>在 <code>auto_aim_test</code> 里加一行日志，打印每帧检测到的装甲板数量。</li>
+        <li>把 <code>min_detect_count</code> 改成 1，观察"刚看到就打"的抖动。</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout blue"><b>最后的建议：</b>不要试图一次读懂整个仓库。先让一条链路在 demo 上跑起来，再顺着数据流改一个小参数——你会比"从头读 3 万行"快十倍。</div>
+</section>
+
+<footer>sp_vision_25 · 视觉小白入门手册 · 配套：dataflow.html / modules.html / principle.html</footer>
+</main>
+</div>
+<script>
+document.querySelectorAll('section table').forEach(t=>{
+  if(t.parentElement && t.parentElement.classList.contains('tw')) return;
+  const w=document.createElement('div'); w.className='tw';
+  t.parentNode.insertBefore(w,t); w.appendChild(t);
+});
+const links=[...document.querySelectorAll('nav.toc a')];
+const secs=links.map(a=>document.querySelector(a.getAttribute('href'))).filter(Boolean);
+const obs=new IntersectionObserver(es=>es.forEach(e=>{
+  if(e.isIntersecting) links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));
+}),{rootMargin:'-8% 0px -80% 0px'});
+secs.forEach(s=>obs.observe(s));
+</script>
+</body>
+</html>

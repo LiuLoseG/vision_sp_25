@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>sp_vision_25 工程目录与调用数据流手册</title>
+<style>
+  :root{
+    --bg:#f5f7fa; --card:#fff; --ink:#1b2028; --ink2:#4d5a6b; --line:#e1e6ec;
+    --blue:#1e6feb; --blue-l:#eaf2ff; --blue-d:#1450ad;
+    --green:#0f766e; --green-l:#e6f7f4;
+    --orange:#b45309; --orange-l:#fff6e8;
+    --red:#b42318; --red-l:#fdecea;
+    --purple:#6d28d9; --purple-l:#f3ecff;
+    --grey-l:#f2f5f9;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);line-height:1.72;font-size:15px;
+    font-family:system-ui,-apple-system,"Segoe UI","Noto Sans CJK SC","Source Han Sans SC",sans-serif}
+  code,pre,.mono{font-family:"JetBrains Mono","Cascadia Code",Consolas,"Noto Sans Mono CJK SC",monospace}
+
+  .wrap{display:grid;grid-template-columns:250px minmax(0,1fr);gap:26px;max-width:1440px;margin:0 auto;padding:0 22px 90px}
+  nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:26px 6px 26px 0;font-size:13.2px}
+  nav.toc h4{margin:0 0 8px;font-size:11.5px;letter-spacing:.14em;color:var(--ink2);text-transform:uppercase}
+  nav.toc .grp{margin:14px 0 4px;font-size:11.5px;letter-spacing:.1em;color:#8b97a8;font-weight:700}
+  nav.toc a{display:block;padding:4px 9px;border-radius:7px;color:var(--ink2);text-decoration:none;border-left:2px solid transparent}
+  nav.toc a:hover{background:#e9edf2;color:var(--ink)}
+  nav.toc a.active{color:var(--blue);border-left-color:var(--blue);background:var(--blue-l);font-weight:650}
+  main{min-width:0;padding-top:22px}
+
+  header.hero{background:linear-gradient(140deg,#0d1b2a,#153a5b 60%,#0b4a4a);color:#fff;
+    border-radius:18px;padding:36px 38px;margin-bottom:26px;box-shadow:0 14px 42px rgba(13,27,42,.2)}
+  header.hero .tag{display:inline-block;font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;
+    background:rgba(255,255,255,.14);padding:4px 10px;border-radius:999px;margin-bottom:12px}
+  header.hero h1{margin:0 0 10px;font-size:28px;line-height:1.32;font-weight:750}
+  header.hero p{margin:0;color:#c4d3e5;font-size:14.3px;max-width:860px}
+  header.hero .chips{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}
+  header.hero .chips span{font-size:12.3px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);
+    padding:4px 11px;border-radius:999px}
+
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:26px 30px;margin-bottom:22px;
+    box-shadow:0 1px 3px rgba(20,30,50,.05)}
+  section > h2{margin:0 0 6px;font-size:21.5px;font-weight:720;display:flex;align-items:center;gap:11px}
+  section > h2 .num{flex:none;width:32px;height:32px;border-radius:9px;background:var(--blue);color:#fff;
+    display:grid;place-items:center;font-size:14.5px;font-weight:700}
+  section > .lead{color:var(--ink2);margin:0 0 18px;font-size:14.3px}
+  h3{font-size:16px;margin:24px 0 10px;font-weight:700}
+  h3::before{content:"";display:inline-block;width:4px;height:14px;background:var(--blue);border-radius:2px;margin-right:8px;vertical-align:-2px}
+  h4{font-size:13.6px;margin:16px 0 6px;color:#31435c}
+  p{margin:9px 0}
+  ul,ol{margin:9px 0;padding-left:21px}
+  li{margin:4px 0}
+
+  pre{background:#0e1726;color:#dce7f5;padding:13px 15px;border-radius:9px;overflow-x:auto;font-size:12.7px;line-height:1.6;margin:10px 0}
+  pre .c{color:#7b8da6} pre .k{color:#7dd3fc} pre .s{color:#a5e8a0} pre .n{color:#f8c98a} pre .p{color:#f0a6ff}
+  code.inl{background:#eef1f6;padding:1px 6px;border-radius:5px;font-size:12.8px;color:#0f3d8a}
+
+  table{width:100%;min-width:720px;max-width:100%;border-collapse:collapse;margin:12px 0;font-size:13.4px}
+  .tw{overflow-x:auto;margin:12px 0;-webkit-overflow-scrolling:touch}
+  .tw > table{margin:0}
+  th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+  th{background:#eff3f8;font-weight:650;font-size:12.8px}
+  tbody tr:nth-child(even){background:#fafbfd}
+  td code{font-size:12.4px}
+
+  /* 竖向调用链 */
+  .chain{margin:14px 0 6px;padding-left:6px}
+  .chain .s{position:relative;padding:9px 0 9px 38px;border-left:2px solid #dbe4ef;margin-left:12px}
+  .chain .s:last-child{border-left-color:transparent}
+  .chain .s::before{content:attr(data-i);position:absolute;left:-13px;top:11px;width:24px;height:24px;border-radius:50%;
+    background:#fff;border:2px solid var(--blue);color:var(--blue-d);font-size:12px;font-weight:700;
+    display:grid;place-items:center;font-family:monospace}
+  .chain .s .t{font-family:"JetBrains Mono",Consolas,monospace;font-size:13.2px;font-weight:700;color:#0e2550}
+  .chain .s .t .f{color:#7c8ba1;font-weight:500;font-size:11.8px;margin-left:6px}
+  .chain .s .d{font-size:13.1px;color:var(--ink2);margin-top:2px}
+  .chain .s .d b{color:#31435c}
+  .chain.hw .s::before{border-color:var(--orange);color:#8a4a06}
+  .chain.dec .s::before{border-color:var(--purple);color:#5b21b6}
+  .chain.out .s::before{border-color:var(--green);color:#0b5c55}
+
+  /* 横向管线 */
+  .pipe{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:12px 0;font-size:12.7px}
+  .pipe .n{font-family:"JetBrains Mono",Consolas,monospace;background:#f4f7fb;border:1px solid #d8e0e9;
+    border-radius:7px;padding:4px 9px;color:#31435c;white-space:nowrap}
+  .pipe .n.hot{background:#fff6e8;border-color:#f0c9a0;color:#8a4a06}
+  .pipe .n.core{background:#f0f6ff;border-color:#b9cdf5;color:#15417f}
+  .pipe .ar{color:#93a2b5;font-weight:700}
+
+  /* 目录树 */
+  pre.tree{background:#fbfcfe;color:#243447;border:1px solid var(--line);font-size:12.5px;line-height:1.58}
+  pre.tree .d{color:#1450ad;font-weight:700}
+  pre.tree .a{color:#7c8ba1}
+  pre.tree .h{color:#b45309}
+
+  .callout{border-left:4px solid var(--orange);background:var(--orange-l);border-radius:0 10px 10px 0;padding:11px 15px;margin:13px 0;font-size:13.8px}
+  .callout.blue{border-color:var(--blue);background:var(--blue-l)}
+  .callout.red{border-color:var(--red);background:var(--red-l)}
+  .callout.green{border-color:var(--green);background:var(--green-l)}
+  .callout b{color:#0e2550}
+
+  .kv{display:grid;grid-template-columns:86px 1fr;gap:6px 10px;font-size:13.8px;margin:8px 0}
+  .kv b{color:#6b7a8d;font-weight:650;font-size:12.7px;padding-top:2px}
+
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .three{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  @media(max-width:1050px){.two,.three{grid-template-columns:1fr}}
+  @media(max-width:900px){
+    .wrap{grid-template-columns:1fr;padding:0 14px 60px}
+    nav.toc{position:static;height:auto;max-height:38vh;overflow-y:auto;
+      border-bottom:1px solid var(--line);padding:12px 0}
+    section{padding:20px 18px}
+    pre.tree{font-size:11.2px}
+  }
+  .box{border:1px solid var(--line);border-radius:10px;padding:11px 14px;font-size:13.6px;background:#fcfdfe}
+  .box h6{margin:0 0 6px;font-size:12.5px;letter-spacing:.06em;color:#6b7a8d;text-transform:uppercase}
+
+  /* 目录卡片 */
+  .folders{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+  @media(max-width:1050px){.folders{grid-template-columns:1fr}}
+  .folder{border:1px solid var(--line);border-radius:12px;background:#fcfdfe;overflow:hidden;break-inside:avoid}
+  .folder .fh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 13px;
+    background:linear-gradient(180deg,#f7f9fc,#eef2f8);border-bottom:1px solid var(--line)}
+  .folder .fh .nm{font-family:"JetBrains Mono",Consolas,monospace;font-weight:700;font-size:13.4px;color:#0e2550}
+  .folder .fh .bg{margin-left:auto;font-size:11.2px;padding:2px 9px;border-radius:999px;background:#dbe8ff;color:#1a4fb0}
+  .folder .fh .bg.data{background:#fbe2bd;color:#8a4a06}
+  .folder .fh .bg.hw{background:#ffe4d4;color:#8a3b06}
+  .folder .fh .bg.algo{background:#dbe8ff;color:#1a4fb0}
+  .folder .fh .bg.tool{background:#ccf0e9;color:#0b5c55}
+  .folder .fh .bg.app{background:#f3ecff;color:#5b21b6}
+  .folder .fb{padding:10px 13px 12px;font-size:13.1px}
+  .folder .fb .r{display:grid;grid-template-columns:52px 1fr;gap:5px 9px;margin:5px 0}
+  .folder .fb .r b{color:#7c8ba1;font-weight:650;font-size:12px;padding-top:2px}
+  .folder .fb code{font-size:12.3px}
+
+  /* 依赖矩阵 */
+  table.matrix td,table.matrix th{text-align:center}
+  table.matrix td:first-child,table.matrix th:first-child{text-align:left;white-space:nowrap}
+  table.matrix .y{color:#0b5c55;font-weight:700}
+  table.matrix .n{color:#c3ccd6}
+  table.matrix .rev{color:#8e2116;font-weight:700}
+
+  /* 层级依赖图 */
+  .depmap{display:flex;flex-direction:column;gap:2px;margin:14px 0;padding:14px 16px;
+    background:#fbfcfe;border:1px solid var(--line);border-radius:12px}
+  .tier{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .tier .tl{flex:none;width:46px;font-size:11.4px;color:#8b97a8;font-weight:700;letter-spacing:.05em}
+  .nd{font-family:"JetBrains Mono",Consolas,monospace;font-size:12.5px;border:1px solid #d8e0e9;
+    border-radius:8px;padding:4px 9px;background:#fff;color:#31435c}
+  .nd.app{background:#f3ecff;border-color:#d8c8f8;color:#5b21b6}
+  .nd.algo{background:#f0f6ff;border-color:#b9cdf5;color:#15417f}
+  .nd.hw{background:#fff3ea;border-color:#f0c9a0;color:#8a4a06}
+  .nd.tool{background:#eafaf7;border-color:#b8e5dc;color:#0b5c55}
+  .nd.ext{background:#f4f6f9;color:#5b6b7f}
+  .note{font-size:12.2px;color:#7c8ba1}
+  .down{font-size:11.8px;color:#93a2b5;padding-left:54px;line-height:1.5}
+
+  .flag{display:inline-block;font-size:11.4px;font-weight:700;padding:2px 8px;border-radius:999px;margin-right:5px}
+  .flag.i{background:#dbe8ff;color:#1a4fb0}
+  .flag.p{background:#ccf0e9;color:#0b5c55}
+  .flag.w{background:#fbe2bd;color:#8a4a06}
+  .flag.r{background:#fbd5d1;color:#8e2116}
+
+  footer{color:#6b7a8d;font-size:12.8px;text-align:center;padding:16px 0}
+  @media print{nav.toc{display:none}.wrap{grid-template-columns:1fr}section{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav class="toc">
+  <h4>目录</h4>
+  <a href="#d0">0 · 全景：三条主线</a>
+  <div class="grp">工程结构</div>
+  <a href="#d1">1 · 工程目录与调用关系</a>
+  <a href="#d2">2 · 构建目标与依赖</a>
+  <a href="#d3">3 · 运行模式与入口</a>
+  <div class="grp">调用数据流</div>
+  <a href="#d4">4 · 自瞄（单线程）</a>
+  <a href="#d5">5 · 多线程与 MPC</a>
+  <a href="#d6">6 · 打符（能量机关）</a>
+  <a href="#d7">7 · 哨兵全向感知</a>
+  <a href="#d8">8 · 离线测试链路</a>
+  <div class="grp">接口与配置</div>
+  <a href="#d9">9 · 数据结构契约</a>
+  <a href="#d10">10 · YAML → 类映射</a>
+  <a href="#d11">11 · 排错速查</a>
+</nav>
+
+<main>
+
+<header class="hero">
+  <span class="tag">sp_vision_25 · Architecture / Dataflow</span>
+  <h1>工程目录与调用数据流手册</h1>
+  <p>把仓库里「哪个目录负责什么」「一次检测到开火之间函数怎么串起来」「结构和配置怎么对应」画清楚。
+     所有内容对照当前源码核过，和 <code>modules.html</code>（模块职责）、<code>principle.html</code>（原理）配套阅读。</p>
+  <div class="chips">
+    <span>9 个 src 可执行入口</span>
+    <span>5 个子库：tools / io / auto_aim / auto_buff / omniperception</span>
+    <span>2 条执行通道：SocketCAN(C 板) / 串口(云台)</span>
+    <span>3 条业务主线：自瞄 / 打符 / 哨兵</span>
+  </div>
+</header>
+
+<!-- ======================================================= -->
+<section id="d0">
+  <h2><span class="num">0</span>全景：三条主线，五层结构</h2>
+  <p class="lead">所有入口程序（src/*.cpp）都是同一种骨架：<b>读硬件 → 检测 → 解算/跟踪 → 决策 → 下发命令</b>，区别只在"用哪个检测器"和"用哪种决策器"。</p>
+
+  <pre>硬件源                  感知                    估计                      决策                      执行
+┌──────────┐   cv::Mat  ┌────────────┐ Armor  ┌──────────────┐ Target  ┌───────────────┐ io::Command ┌────────────┐
+│ io::Camera│──────────▶│ YOLO /     │───────▶│ Tracker      │────────▶│ Aimer         │────────────▶│ io::CBoard  │
+│ Hik/MV   │           │ Detector   │        │  (状态机+EKF) │         │ Planner(MPC)  │             │  SocketCAN  │
+└──────────┘           └────────────┘        └──────────────┘         │ Shooter       │             └────────────┘
+                                                                      └───────────────┘
+打符支线：Camera → YOLO11_BUFF → PowerRune → Solver(PnP) → Small/BigTarget(EKF) → buff Aimer → CBoard / Gimbal
+哨兵支线：4 路相机 → Decider/Perceptron → Tracker → Aimer|Decider.decide → Shooter → CBoard + ROS2 publish</pre>
+
+  <div class="three">
+    <div class="box"><h6>自瞄</h6>检测装甲板四角 → PnP 求世界坐标 → EKF 估计整车运动 → 选板 + 弹道迭代 → 云台角速度/角度</div>
+    <div class="box"><h6>打符</h6>检测扇叶 6 关键点 → 拟合能量机关圆心 → PnP + 正弦拟合转速 → 预测命中扇叶 → 开火节奏控制</div>
+    <div class="box"><h6>哨兵</h6>前/后/两路 USB 相机 → 全向感知选目标 → 丢失时用其他相机找回 → 通过 ROS2 上报导航</div>
+  </div>
+
+  <div class="callout blue">
+    <b>依赖方向只有一条：</b><code class="inl">src → tasks → io → tools</code>。
+    tasks 不反向依赖 src；io 不知道算法；tools 不知道业务。看代码时沿着这条线上下跳即可。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="d1">
+  <h2><span class="num">1</span>工程目录与调用关系（每个文件夹在做什么）</h2>
+  <p class="lead">目录划分与 CMake 子库一一对应：一个目录基本就是一个编译单元 / 一个职责边界。</p>
+
+<pre class="tree"><span class="d">sp_vision_25/</span>
+├── CMakeLists.txt              <span class="a">顶层：依赖、5 个子目录、9 个 src 目标、5 个板级程序、20+ 测试</span>
+├── readme.md                   <span class="a">总体说明（3.5 节有目录树）</span>
+├── autostart.sh                <span class="a">开机自启脚本</span>
+├── buff_layout.xml             <span class="a">打符调试界面布局</span>
+├── mpc_layout.xml              <span class="a">MPC 调试界面布局</span>
+├── <span class="d">assets/</span>                     <span class="a">模型权重 + 离线回放素材（运行时相对路径加载，不参与编译）</span>
+│   ├── yolo11_buff_int8.xml/.bin   <span class="a">打符扇叶 6 关键点检测（IR）</span>
+│   ├── yolo11.xml/.bin / yolov8.xml/.bin / yolov5.xml/.bin  <span class="a">自瞄检测器三选一</span>
+│   ├── tiny_resnet.onnx        <span class="a">32×32 灰度数字分类（传统检测器 / yolov8 分支使用）</span>
+│   ├── best2-sim.onnx          <span class="a">打符权重的训练源（无代码引用）</span>
+│   └── demo/demo.avi + demo.txt<span class="a">离线自瞄回放：视频 + 每帧四元数</span>
+├── <span class="d">configs/</span>                    <span class="a">每台机器人 / 每个场景一份 yaml（颜色、模型路径、标定、决策参数）</span>
+├── <span class="d">docs/</span>                       <span class="a">modules.html、principle.html、dataflow.html（本页）</span>
+├── <span class="d">io/</span>                         <span class="a">硬件抽象层：只负责"拿数据 / 发命令"，不含算法</span>
+│   ├── camera.cpp/.hpp         <span class="a">相机工厂：按 camera_name 选 MindVision 或 HikRobot</span>
+│   ├── cboard.cpp/.hpp         <span class="a">C 板：SocketCAN 收 IMU/弹速/模式，发 io::Command</span>
+│   ├── command.hpp             <span class="a">io::Command{control, shoot, yaw, pitch, horizon_distance}</span>
+│   ├── socketcan.hpp           <span class="a">CAN 帧收发封装</span>
+│   ├── gimbal/                 <span class="a">串口云台：GimbalToVision / VisionToGimbal 定长帧 + CRC16</span>
+│   ├── dm_imu/                 <span class="a">达妙 IMU</span>
+│   ├── hikrobot/、mindvision/  <span class="a">两家工业相机 SDK（含 include/ 与 lib/{amd64,arm64}）</span>
+│   ├── usbcamera/              <span class="a">多路 USB 相机（哨兵用），自带采集线程 + 队列</span>
+│   ├── ros2/                   <span class="a">publish2nav / subscribe2nav / ros2（仅找到 ROS2 时编译）</span>
+│   └── serial/                 <span class="a">串口库</span>
+├── <span class="d">tasks/</span>                      <span class="a">算法层：只吃 cv::Mat / 结构化数据，不直接碰硬件</span>
+│   ├── <span class="d">auto_aim/</span>
+│   │   ├── yolo.cpp/.hpp       <span class="a">策略入口：按 yaml 的 yolo_name 实例化 v5 / v8 / v11</span>
+│   │   ├── yolos/              <span class="a">yolov5 / yolov8 / yolo11 三套前后处理（含 OpenVINO 推理）</span>
+│   │   ├── detector.cpp/.hpp   <span class="a">传统灯条法检测（UAV 主用；yolov5 的角点二次矫正）</span>
+│   │   ├── classifier.cpp/.hpp <span class="a">tiny_resnet 分类（传统检测器 / yolov8 分支）</span>
+│   │   ├── solver.cpp/.hpp     <span class="a">PnP + camera→gimbal→world 坐标变换</span>
+│   │   ├── tracker.cpp/.hpp    <span class="a">检测状态机 + 目标选择，内部调用 Solver::solve</span>
+│   │   ├── target.cpp/.hpp     <span class="a">11 维 EKF 整车模型</span>
+│   │   ├── aimer.cpp/.hpp      <span class="a">选板 + 弹道迭代，输出 io::Command</span>
+│   │   ├── shooter.cpp/.hpp    <span class="a">开火判定（角度容差 + 距离档位）</span>
+│   │   ├── armor.cpp/.hpp      <span class="a">Armor / Lightbar / 颜色 / 名字 / 优先级枚举</span>
+│   │   ├── voter.cpp/.hpp      <span class="a">装甲板 ID 投票（用于小陀螺换板）</span>
+│   │   ├── planner/            <span class="a">TinyMPC 轨迹规划，输出 Plan{yaw,yaw_vel,yaw_acc,...}</span>
+│   │   └── multithread/        <span class="a">MultiThreadDetector（异步推理）+ CommandGener（独立命令线程）</span>
+│   ├── <span class="d">auto_buff/</span>             <span class="a">打符：yolo11_buff / buff_detector / buff_solver / buff_target / buff_aimer / buff_type</span>
+│   └── <span class="d">omniperception/</span>        <span class="a">哨兵：perceptron（多相机检测）、decider（选目标/优先级/找回）</span>
+├── <span class="d">src/</span>                        <span class="a">应用层：每个文件是一个 main，按场景组合 tasks</span>
+├── <span class="d">tests/</span>                      <span class="a">离线回放与单硬件验证程序</span>
+├── <span class="d">tools/</span>                      <span class="a">通用工具：EKF、PID、Trajectory、RANSAC 正弦拟合、logger、plotter、recorder、thread pool/queue、math/img/yaml</span>
+└── <span class="d">calibration/</span>                <span class="a">相机内参、手眼、机器人-世界手眼标定、数据采集、视频切分</span></pre>
+
+  <h3>1.1 目录之间真实的调用关系</h3>
+  <p>下图与矩阵来自对当前源码 <code class="inl">#include</code> 的统计（数字为引用次数），反映的是<b>实际依赖</b>，不是设计愿望。</p>
+
+  <div class="depmap">
+    <div class="tier"><span class="tl">应用层</span>
+      <span class="nd app">src/</span><span class="nd app">tests/</span>
+      <span class="note">src → tasks 91 · io 37 · tools 80；tests 不引用 src</span></div>
+    <div class="down">▼ 组合 tasks / 调用 io / 使用 tools</div>
+    <div class="tier"><span class="tl">算法层</span>
+      <span class="nd algo">tasks/auto_aim</span><span class="nd algo">tasks/auto_buff</span><span class="nd algo">tasks/omniperception</span>
+      <span class="note">auto_aim ⇄ omniperception（头文件互引）· auto_buff → auto_aim（Plan / TinyMPC）</span></div>
+    <div class="down">▼ 只依赖 io 的类型（Command / ShootMode / GimbalState）与 tools</div>
+    <div class="tier"><span class="tl">硬件层</span>
+      <span class="nd hw">io/</span><span class="nd tool">calibration/（独立程序）</span>
+      <span class="note">io → tools 24 · calibration → io 2 / tools 12</span></div>
+    <div class="down">▼ logger / thread_safe_queue / yaml / math / crc</div>
+    <div class="tier"><span class="tl">工具层</span>
+      <span class="nd tool">tools/</span>
+      <span class="note">被 src 80 · tests 78 · tasks 51 · io 24 · calibration 12 引用</span></div>
+    <div class="down">▼</div>
+    <div class="tier"><span class="tl">外部</span>
+      <span class="nd ext">OpenCV / Eigen / spdlog / yaml-cpp / nlohmann_json / OpenVINO</span>
+      <span class="nd ext">hikrobot / mindvision / serial / ROS2</span></div>
+  </div>
+
+  <table class="matrix">
+    <thead><tr><th>使用方 ↓ / 被依赖 →</th><th>tools</th><th>io</th><th>auto_aim</th><th>auto_buff</th><th>omniperception</th></tr></thead>
+    <tbody>
+      <tr><td><code>src/</code></td><td class="y">80</td><td class="y">37</td><td class="y">61</td><td class="y">25</td><td class="y">5</td></tr>
+      <tr><td><code>tests/</code></td><td class="y">78</td><td class="y">22</td><td class="y">22</td><td class="y">5</td><td class="n">—</td></tr>
+      <tr><td><code>calibration/</code></td><td class="y">12</td><td class="y">2</td><td class="n">—</td><td class="n">—</td><td class="n">—</td></tr>
+      <tr><td><code>tasks/auto_aim/</code></td><td class="y">28</td><td class="y">4</td><td class="n">—</td><td class="n">—</td><td class="rev">2</td></tr>
+      <tr><td><code>tasks/auto_buff/</code></td><td class="y">17</td><td class="y">2</td><td class="rev">1</td><td class="n">—</td><td class="n">—</td></tr>
+      <tr><td><code>tasks/omniperception/</code></td><td class="y">6</td><td class="y">4</td><td class="y">6</td><td class="n">—</td><td class="n">—</td></tr>
+      <tr><td><code>io/</code></td><td class="y">24</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td></tr>
+      <tr><td><code>tools/</code></td><td class="n">—</td><td class="n">—</td><td class="rev">1</td><td class="n">—</td><td class="n">—</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout red">
+    <b>三处"例外"要记住（不是笔误）：</b>
+    <ul style="margin:6px 0 0">
+      <li><code class="inl">tools/thread_pool.hpp</code> 直接 <code class="inl">#include "tasks/auto_aim/yolo.hpp"</code> —— 工具层反向依赖算法层，所以 tools 不能单独复用到别的项目。</li>
+      <li><code class="inl">auto_aim ⇄ omniperception</code> 头文件互引：<code class="inl">tracker.hpp</code> 用 <code class="inl">DetectionResult</code>，<code class="inl">decider.hpp</code> 用 <code class="inl">Armor/Target/YOLO</code>。两者都是 OBJECT 库，符号在最终 exe 里才解析。</li>
+      <li><code class="inl">auto_buff → auto_aim</code>：<code class="inl">buff_aimer.hpp</code> 用相对路径引用 <code class="inl">../auto_aim/planner/planner.hpp</code>，为了拿到 <code class="inl">Plan</code> 与 TinyMPC；CMake 里 <code class="inl">auto_buff</code> 也 <code class="inl">target_link_libraries(auto_buff auto_aim ...)</code>。</li>
+    </ul>
+  </div>
+
+  <h3>1.2 每个目录的具体作用</h3>
+  <div class="folders">
+
+    <div class="folder">
+      <div class="fh"><span class="nm">assets/</span><span class="bg data">资源 · 只读</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>模型权重（IR/ONNX）与离线回放素材，不参与编译。</span></div>
+        <div class="r"><b>被调用</b><span><code>YOLOV5/8/11</code>、<code>Classifier</code>、<code>YOLO11_BUFF</code> 通过 <code>read_model()</code> 读取；<code>auto_aim_test</code> 读 <code>demo/*</code>。</span></div>
+        <div class="r"><b>调用</b><span>无（纯数据）。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">configs/</span><span class="bg data">资源 · 参数</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>一台机器人 / 一个场景一份 yaml：颜色、模型路径、标定、滤波与决策参数。</span></div>
+        <div class="r"><b>被调用</b><span>几乎所有构造函数：<code>Camera / CBoard / Gimbal / YOLO / Solver / Tracker / Aimer / Shooter / Planner / Buff_*</code>。</span></div>
+        <div class="r"><b>调用</b><span>无。注意不同配置的键集合不一致（打符必须有 <code>fire_gap_time</code>）。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">io/</span><span class="bg hw">硬件层 · STATIC 库</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>把相机、C 板、串口云台、USB 相机、IMU、ROS2 统一成稳定接口；不含算法。</span></div>
+        <div class="r"><b>被调用</b><span><code>src/</code>（37）、<code>tests/</code>（22）、<code>tasks/</code>（10，仅 <code>io::Command/ShootMode/GimbalState</code> 等类型）、<code>calibration/</code>（2）。</span></div>
+        <div class="r"><b>调用</b><span><code>tools/</code>（24 次：logger、thread_safe_queue、yaml、math、crc）+ 海康/迈德 SDK + serial。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">io/hikrobot/ · io/mindvision/</span><span class="bg hw">相机实现</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>两家工业相机 SDK 封装，提供统一 <code>read(img, t)</code>。</span></div>
+        <div class="r"><b>被调用</b><span>只被 <code>io/camera.cpp</code> 的工厂按 <code>camera_name</code> 实例化。</span></div>
+        <div class="r"><b>调用</b><span>厂商动态库；<code>io/CMakeLists.txt</code> 按 <code>x86_64/aarch64</code> 选择 <code>lib/amd64</code> 或 <code>lib/arm64</code>。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">io/usbcamera/</span><span class="bg hw">多路 USB 相机</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>UVC 相机封装：自带采集线程、守护线程与 <code>ThreadSafeQueue</code>，支持热插拔重连。</span></div>
+        <div class="r"><b>被调用</b><span><code>omniperception::Perceptron</code>、<code>src/sentry*.cpp</code>、<code>multi_usbcamera_test</code>。</span></div>
+        <div class="r"><b>调用</b><span>OpenCV <code>VideoCapture</code> + <code>tools/thread_safe_queue</code>。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">io/gimbal/ · io/cboard/</span><span class="bg hw">两条执行通道</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>C 板走 SocketCAN（模式/IMU/弹速/命令）；云台走串口（<code>GimbalToVision / VisionToGimbal</code> 定长帧 + CRC16）。</span></div>
+        <div class="r"><b>被调用</b><span><code>standard / mt_standard / uav / sentry*</code> 用 <code>CBoard</code>；<code>standard_mpc</code> 与打符 MPC 路径用 <code>Gimbal</code>。</span></div>
+        <div class="r"><b>调用</b><span><code>tools/logger</code>、<code>thread_safe_queue</code>、<code>crc</code>、serial 库。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">io/ros2/</span><span class="bg hw">ROS2（可选）</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span><code>publish2nav</code> 向导航上报目标信息；<code>subscribe2nav</code> 接收无敌状态/指定目标。</span></div>
+        <div class="r"><b>被调用</b><span>仅 <code>src/sentry*.cpp</code>、<code>publish_test / subscribe_test / topic_loop_test</code>。</span></div>
+        <div class="r"><b>调用</b><span>rclcpp / sp_msgs；<b>找不到 ROS2 时这些文件和 exe 都不编译</b>。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">tasks/auto_aim/</span><span class="bg algo">算法层 · OBJECT 库</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>自瞄核心：检测（YOLO/传统法）→ 分类 → PnP 解算 → 状态机+EKF → 选板/弹道 → 开火判定。</span></div>
+        <div class="r"><b>被调用</b><span><code>src/</code>（61）、<code>tests/</code>（22）、<code>auto_buff</code>（Plan/TinyMPC）、<code>omniperception</code>（Armor/Target/YOLO 类型）。</span></div>
+        <div class="r"><b>调用</b><span><code>io::Command/ShootMode</code>、<code>tools</code>（28）、<code>omniperception::DetectionResult</code>、OpenVINO、TinyMPC。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">tasks/auto_aim/yolos/</span><span class="bg algo">三个检测实现</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span><code>yolov5 / yolov8 / yolo11</code> 各自的前后处理与 OpenVINO 推理，输出统一 <code>Armor</code>。</span></div>
+        <div class="r"><b>被调用</b><span><code>yolo.cpp</code> 按 <code>yolo_name</code> <b>运行时</b>实例化；<code>multithread/mt_detector.cpp</code> 复用同一份模型路径。</span></div>
+        <div class="r"><b>调用</b><span><code>Classifier</code>（v8 分支）、<code>Detector</code>（v5 角点矫正）、<code>tools</code>、OpenVINO。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">tasks/auto_aim/planner/</span><span class="bg algo">MPC 决策</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span><code>Planner::plan()</code> 生成 <code>Plan{control, fire, yaw, yaw_vel, yaw_acc, pitch, …}</code>；<code>tinympc/</code> 是求解器源码（编成静态库）。</span></div>
+        <div class="r"><b>被调用</b><span><code>src/standard_mpc.cpp</code>、<code>auto_aim_debug_mpc</code>、<code>auto_buff::Aimer::mpc_aim</code>。</span></div>
+        <div class="r"><b>调用</b><span><code>Target</code>、<code>tools::Trajectory</code>、TinyMPC。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">tasks/auto_aim/multithread/</span><span class="bg algo">异步检测 + 命令线程</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span><code>MultiThreadDetector</code>（异步 InferRequest + 队列 16）与 <code>CommandGener</code>（独立线程产命令，内含 Aimer+Shooter）。</span></div>
+        <div class="r"><b>被调用</b><span><code>src/mt_standard.cpp</code>、<code>src/mt_auto_aim_debug.cpp</code>。</span></div>
+        <div class="r"><b>调用</b><span><code>YOLO</code>、<code>Tracker</code>、<code>Aimer</code>、<code>Shooter</code>、<code>CBoard</code>、<code>Plotter</code>、<code>Decider</code>（类型）。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">tasks/auto_buff/</span><span class="bg algo">打符 · OBJECT 库</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>扇叶 6 关键点检测 → 圆心/姿态 PnP → 转速 EKF/正弦拟合 → 预测命中 + 开火节奏。</span></div>
+        <div class="r"><b>被调用</b><span><code>src/auto_buff_debug*.cpp</code>、<code>mt_standard</code>、<code>standard_mpc</code>、<code>uav</code>；<b>不</b>被 auto_aim 调用。</span></div>
+        <div class="r"><b>调用</b><span><code>auto_aim::Planner/Plan</code>（MPC）、<code>io::Command/GimbalState</code>、<code>tools</code>、OpenVINO、Ceres。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">tasks/omniperception/</span><span class="bg algo">哨兵 · OBJECT 库</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span><code>Perceptron</code> 并行跑 4 路 USB 相机；<code>Decider</code> 做无敌过滤、优先级、丢失找回。</span></div>
+        <div class="r"><b>被调用</b><span><code>src/sentry*.cpp</code>；<code>auto_aim::Tracker</code>/<code>CommandGener</code> 引用其 <code>DetectionResult</code> 类型。</span></div>
+        <div class="r"><b>调用</b><span><code>auto_aim</code>（Armor/Target/YOLO，6）、<code>io::Camera/USBCamera</code>（4）、<code>tools</code>（6）。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">src/</span><span class="bg app">应用层 · 每个文件一个 main</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>选择硬件与模式，把 tasks 串成主循环；调试可视化与 plotter 输出也在这里。</span></div>
+        <div class="r"><b>被调用</b><span>由人 / <code>autostart.sh</code> 启动；代码层面无人 include。</span></div>
+        <div class="r"><b>调用</b><span><code>tasks/*</code>（91）、<code>io</code>（37）、<code>tools</code>（80）。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">tests/</span><span class="bg app">离线 / 单硬件验证</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>用 avi+txt 回放替代相机，或单独验证某个硬件/算法；是调参第一站。</span></div>
+        <div class="r"><b>被调用</b><span>手动运行；不被任何库引用。</span></div>
+        <div class="r"><b>调用</b><span><code>tasks</code>（27）、<code>io</code>（22）、<code>tools</code>（78）。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">tools/</span><span class="bg tool">工具层 · OBJECT 库</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>EKF、PID、Trajectory、RANSAC 正弦拟合、logger、plotter、recorder、线程池/安全队列、math/img/yaml/crc。</span></div>
+        <div class="r"><b>被调用</b><span>所有层（src 80 / tests 78 / tasks 51 / io 24 / calibration 12）。</span></div>
+        <div class="r"><b>调用</b><span>第三方库；<b>唯一反向依赖</b>：<code>thread_pool.hpp → tasks/auto_aim/yolo.hpp</code>。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">calibration/</span><span class="bg tool">独立标定程序</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span>采集标定图片，求相机内参、相机-云台手眼、机器人-世界手眼，切分视频。</span></div>
+        <div class="r"><b>被调用</b><span>手动运行；不被任何库引用。</span></div>
+        <div class="r"><b>调用</b><span><code>io::Camera</code>（2）、<code>tools</code>（12）、OpenCV 标定函数。</span></div>
+        <div class="r"><b>产物</b><span>控制台数值，人工粘进 <code>configs/*.yaml</code>（<code>camera_matrix / R_camera2gimbal / …</code>）。</span></div>
+      </div>
+    </div>
+
+    <div class="folder">
+      <div class="fh"><span class="nm">docs/</span><span class="bg data">静态文档</span></div>
+      <div class="fb">
+        <div class="r"><b>作用</b><span><code>modules.html</code>（模块与算法）、<code>principle.html</code>（原理）、<code>dataflow.html</code>（本页）。</span></div>
+        <div class="r"><b>被调用 / 调用</b><span>纯离线 HTML，不参与构建与运行。</span></div>
+      </div>
+    </div>
+
+  </div>
+
+  <h3>1.3 分层规则（设计意图，代码应遵守）</h3>
+  <table>
+    <thead><tr><th>层</th><th>目录</th><th>允许依赖</th><th>典型职责</th></tr></thead>
+    <tbody>
+      <tr><td>应用层</td><td><code>src/</code></td><td>所有库</td><td>选硬件、选模式、串主循环、调试输出</td></tr>
+      <tr><td>算法层</td><td><code>tasks/</code></td><td><code>io</code>（仅 Command / ShootMode 等类型）、<code>tools</code></td><td>检测、解算、滤波、决策</td></tr>
+      <tr><td>硬件层</td><td><code>io/</code></td><td><code>tools</code></td><td>相机、CAN、串口、USB 相机、ROS2</td></tr>
+      <tr><td>工具层</td><td><code>tools/</code></td><td>第三方库</td><td>数学、日志、滤波、绘图、录制、线程容器</td></tr>
+      <tr><td>资源</td><td><code>assets/ configs/</code></td><td>—</td><td>权重与参数，运行时按相对路径读取</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <b>最容易踩的路径问题：</b>程序里所有资源都是<b>相对路径</b>（<code class="inl">assets/…</code>、<code class="inl">configs/…</code>），
+    CMake 不会把 assets 复制到 <code class="inl">build/</code>。因此必须在<b>仓库根目录</b>执行 <code class="inl">./build/xxx</code>。
+  </div>
+
+  <h3>1.4 一次改动会波及哪些目录</h3>
+  <table>
+    <thead><tr><th>你想改</th><th>主改目录</th><th>连带检查</th></tr></thead>
+    <tbody>
+      <tr><td>换检测模型 / 阈值</td><td><code>assets/</code> + <code>configs/</code></td><td><code>tasks/auto_aim/yolos/</code> 里的 <code>class_num_</code>、输入尺寸、输出行数</td></tr>
+      <tr><td>相机型号 / 曝光</td><td><code>configs/</code> + <code>io/camera.cpp</code></td><td><code>io/hikrobot</code> 或 <code>io/mindvision</code>；没实现的型号直接抛异常</td></tr>
+      <tr><td>CAN / 串口协议</td><td><code>io/cboard.cpp</code> 或 <code>io/gimbal/gimbal.cpp</code></td><td>帧结构体、CRC16、字节序；与下位机同步改</td></tr>
+      <tr><td>自瞄决策</td><td><code>tasks/auto_aim/aimer.cpp</code> 或 <code>planner/</code></td><td>所有引用 <code>io::Command / Plan</code> 的 <code>src/</code> 入口</td></tr>
+      <tr><td>打符参数</td><td><code>tasks/auto_buff/</code> + <code>configs/standard3.yaml</code></td><td><code>fire_gap_time / predict_time</code> 必须存在；<code>NUM_POINTS</code> 与模型一致</td></tr>
+      <tr><td>哨兵策略</td><td><code>tasks/omniperception/</code> + <code>src/sentry*.cpp</code></td><td>ROS2 可选编译；<code>Tracker</code> 的 <code>switching/lost</code> 分支</td></tr>
+      <tr><td>重新标定</td><td><code>calibration/</code></td><td>把输出回填到每台车的 <code>configs/*.yaml</code></td></tr>
+      <tr><td>新增通用工具</td><td><code>tools/</code></td><td>不要 include <code>tasks/</code>（现在已有 <code>thread_pool.hpp</code> 这个反例）</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ======================================================= -->
+<section id="d2">
+  <h2><span class="num">2</span>构建目标与依赖</h2>
+  <p class="lead">根 <code>CMakeLists.txt</code> 先建 5 个子库，再把每个 main 编成独立可执行文件。</p>
+
+  <div class="kv"><b>依赖</b><span>OpenCV、fmt、Eigen3、spdlog、yaml-cpp、nlohmann_json、OpenVINO（路径写死 <code class="inl">/opt/intel/openvino_2024.6.0/runtime/cmake</code>）</span></div>
+  <div class="kv"><b>库类型</b><span><code class="inl">tools / auto_aim / auto_buff / omniperception</code> 都是 <b>OBJECT 库</b>（只编译一次，.o 被多个 exe 复用）；<code class="inl">io</code> 是 <b>STATIC 库</b></span></div>
+  <div class="kv"><b>ROS2</b><span>只有 <code class="inl">ament_cmake / rclcpp / std_msgs / rosidl_typesupport_cpp / sp_msgs</code> 五个全部找到，才编译 <code class="inl">sentry*</code> 与 <code class="inl">publish_test / subscribe_test / topic_loop_test</code></span></div>
+
+  <h3>src/ 入口对照</h3>
+  <table>
+    <thead><tr><th>可执行</th><th>源文件</th><th>硬件通道</th><th>检测器</th><th>决策器</th><th>结构特点</th></tr></thead>
+    <tbody>
+      <tr><td><code>standard</code></td><td><code>src/standard.cpp</code></td><td>CBoard / CAN</td><td><code>auto_aim::YOLO</code></td><td><code>Aimer</code></td><td>最小单线程闭环；<b>未调用 Shooter</b>，只控云台</td></tr>
+      <tr><td><code>mt_standard</code></td><td><code>src/mt_standard.cpp</code></td><td>CBoard / CAN</td><td><code>MultiThreadDetector</code></td><td><code>Aimer</code> + <code>Shooter</code>（在 CommandGener 线程里）</td><td>3 线程：采集检测 / 跟踪 / 发命令；同时含打符分支</td></tr>
+      <tr><td><code>standard_mpc</code></td><td><code>src/standard_mpc.cpp</code></td><td><b>Gimbal / 串口</b></td><td><code>YOLO</code></td><td><code>Planner</code>（TinyMPC）</td><td>2 线程：视觉线程 + plan_thread；下发角速度/角加速度</td></tr>
+      <tr><td><code>uav</code></td><td><code>src/uav.cpp</code></td><td>CBoard / CAN</td><td><b>传统 <code>Detector</code></b>（不是 YOLO）</td><td><code>Aimer</code> + <code>Shooter</code></td><td>自瞄 + 打符共用主循环；Command 带 <code>horizon_distance</code></td></tr>
+      <tr><td><code>sentry</code> 系列</td><td><code>src/sentry*.cpp</code></td><td>CBoard + 4 路相机 + ROS2</td><td><code>YOLO</code> + <code>Perceptron</code></td><td><code>Decider</code> / <code>Aimer</code></td><td>丢失时用其他相机找回；向导航发目标信息</td></tr>
+      <tr><td><code>auto_buff_debug</code></td><td><code>src/auto_buff_debug.cpp</code></td><td>CBoard / CAN</td><td><code>Buff_Detector</code></td><td><code>auto_buff::Aimer</code></td><td>打符专用调试：重投影点 + plotter 曲线</td></tr>
+      <tr><td><code>auto_aim_debug_mpc</code> / <code>mt_auto_aim_debug</code></td><td><code>src/*.cpp</code></td><td>相机 + CBoard</td><td>YOLO / 多线程 YOLO</td><td>Aimer / Planner</td><td>带可视化与曲线输出</td></tr>
+    </tbody>
+  </table>
+
+  <table>
+    <thead><tr><th>calibration/</th><th>作用</th><th>tests/（节选）</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td><code>capture</code></td><td>采集标定板图片到 <code>assets/img_with_q/</code></td><td><code>auto_aim_test</code></td><td>avi+txt 离线跑完整自瞄链</td></tr>
+      <tr><td><code>calibrate_camera</code></td><td>相机内参与畸变</td><td><code>auto_buff_test</code></td><td>avi+txt 离线跑打符链</td></tr>
+      <tr><td><code>calibrate_handeye</code></td><td>相机 → 云台手眼</td><td><code>detector_video_test</code></td><td>传统检测器视频测试</td></tr>
+      <tr><td><code>calibrate_robotworld_handeye</code></td><td>手眼 + 世界系原点</td><td><code>camera_test / cboard_test / usbcamera_test</code></td><td>单硬件验证</td></tr>
+      <tr><td><code>split_video</code></td><td>长视频切段</td><td><code>planner_test_offline</code></td><td>MPC 离线测试</td></tr>
+    </tbody>
+  </table>
+
+<pre><span class="c"># 构建与常用运行</span>
+cmake -B build
+make -C build -j$(nproc)
+
+./build/auto_aim_test configs/demo.yaml assets/demo/demo   <span class="c"># 离线自瞄</span>
+./build/standard configs/standard3.yaml                    <span class="c"># 实车（CAN）</span>
+./build/mt_standard configs/standard3.yaml                 <span class="c"># 实车多线程</span>
+./build/standard_mpc configs/standard4.yaml                <span class="c"># 串口云台 + MPC</span></pre>
+</section>
+
+<!-- ======================================================= -->
+<section id="d3">
+  <h2><span class="num">3</span>运行模式与入口的选择逻辑</h2>
+  <p class="lead">"现在该自瞄还是打符"不是代码写死的，而是由 C 板 / 云台下发的模式字段切换。</p>
+
+  <div class="two">
+    <div class="box"><h6>io::Mode（CBoard，来自 CAN）</h6>
+      <code class="inl">idle</code>、<code class="inl">auto_aim</code>、<code class="inl">small_buff</code>、<code class="inl">big_buff</code>、<code class="inl">outpost</code>
+      <p style="font-size:12.8px;color:#6b7a8d">主循环每轮 <code class="inl">mode = cboard.mode;</code>，变化时打日志。</p>
+    </div>
+    <div class="box"><h6>io::GimbalMode（串口云台）</h6>
+      <code class="inl">IDLE</code>、<code class="inl">AUTO_AIM</code>、<code class="inl">SMALL_BUFF</code>、<code class="inl">BIG_BUFF</code>
+      <p style="font-size:12.8px;color:#6b7a8d">来自 <code class="inl">GimbalToVision.mode</code>，用于 <code class="inl">standard_mpc</code>。</p>
+    </div>
+  </div>
+
+  <div class="callout">
+    <b>模式决定相机归属：</b>在 <code class="inl">mt_standard</code> 里，检测线程<b>只在 auto_aim 模式读相机</b>，打符在主线程同步读。
+    同一台相机不能被两个线程同时 <code class="inl">read()</code>，改代码时要守住这条。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="d4">
+  <h2><span class="num">4</span>自瞄数据流（单线程：src/standard.cpp）</h2>
+  <p class="lead">这是全仓库最短的完整闭环，只有 60 多行主循环，最适合作为读代码的入口。</p>
+
+  <div class="chain">
+    <div class="s" data-i="1"><div class="t">io::Camera::read(img, t)<span class="f">src/standard.cpp</span></div>
+      <div class="d">工厂类根据 yaml <b>camera_name</b> 实例化 <code class="inl">HikRobot</code> 或 <code class="inl">MindVision</code>；输出 BGR <code class="inl">cv::Mat</code> 与硬件时间戳。</div></div>
+    <div class="s" data-i="2"><div class="t">io::CBoard::imu_at(t - 1ms)<span class="f">io/cboard.cpp</span></div>
+      <div class="d">从 <code class="inl">ThreadSafeQueue&lt;IMUData&gt;</code> 里取出<b>夹住该时间戳的前后两帧</b>，按时间比例做四元数球面插值（<code class="inl">slerp</code>），实现图像/IMU 时间对齐。</div></div>
+    <div class="s" data-i="3"><div class="t">auto_aim::Solver::set_R_gimbal2world(q)</div>
+      <div class="d">建立 世界←云台 旋转；<code class="inl">R_gimbal2imubody · R_camera2gimbal · t_camera2gimbal</code> 全部来自 yaml 标定。</div></div>
+    <div class="s" data-i="4"><div class="t">auto_aim::YOLO::detect(img) → std::list&lt;Armor&gt;</div>
+      <div class="d">策略模式入口（<code class="inl">yolo.cpp</code>）：按 <b>yolo_name</b> 分派到 YOLOV5 / YOLOV8 / YOLO11；
+        每套实现内部 = 预处理 → OpenVINO 推理 → 输出解析 → NMS → 颜色/名字/几何过滤 → 输出 <code class="inl">Armor</code>（含 4 角点、置信度、颜色、名字）。</div></div>
+    <div class="s" data-i="5"><div class="t">auto_aim::Tracker::track(armors, t) → std::list&lt;Target&gt;</div>
+      <div class="d">状态机 <code class="inl">lost → detecting → tracking ⇄ temp_lost</code>（优先级更高的目标出现时进入 <code class="inl">switching</code>）；
+        选中目标后<b>内部调用 <code class="inl">Solver::solve(armor)</code></b>
+        做 PnP，把角点变成 <code class="inl">xyz/ypr_in_world</code>，再喂 11 维 EKF。</div></div>
+    <div class="s" data-i="6"><div class="t">auto_aim::Aimer::aim(targets, t, bullet_speed) → io::Command</div>
+      <div class="d">按 EKF 预测目标未来位置 → <code class="inl">choose_aim_point</code> 选板（考虑小陀螺/前后来向）→
+        <code class="inl">tools::Trajectory</code> 迭代弹丸飞行时间 → 输出 <b>yaw/pitch</b>（加 <code class="inl">yaw_offset/pitch_offset</code>）。</div></div>
+    <div class="s out" data-i="7"><div class="t">io::CBoard::send(command)<span class="f">SocketCAN</span></div>
+      <div class="d">按 <code class="inl">send_canid</code>（默认 0xff）打包 CAN 帧下发。注意 <code class="inl">Aimer::aim</code> 返回的
+        <b>shoot 恒为 false</b>；开火判定在 <code class="inl">Shooter</code>，而 <code class="inl">standard.cpp</code> 没有调用它。</div></div>
+  </div>
+
+  <h3>一帧的调用栈（按实际顺序）</h3>
+<pre>main                          <span class="c">src/standard.cpp</span>
+├─ io::Camera::read                                  <span class="c">HikRobot/MindVision::read</span>
+├─ io::CBoard::imu_at(t-1ms)                         <span class="c">取前后两帧 + 四元数 slerp</span>
+├─ auto_aim::Solver::set_R_gimbal2world(q)
+├─ auto_aim::YOLO::detect(img)
+│   └─ YOLOV5::detect → OpenVINO infer → parse → NMSBoxes → Armor
+│       └─ Detector::detect(armor)   <span class="c">仅 use_traditional=true：传统法二次矫正角点</span>
+├─ auto_aim::Tracker::track(armors, t)
+│   ├─ state_machine(found)
+│   ├─ set_target / update_target
+│   └─ Solver::solve(armor)                          <span class="c">PnP + 坐标变换（在 Tracker 内部）</span>
+├─ auto_aim::Aimer::aim(targets, t, bullet_speed)
+│   ├─ Target::predict(future)
+│   ├─ choose_aim_point(target)
+│   └─ tools::Trajectory(...) × 迭代飞行时间
+└─ io::CBoard::send(io::Command)</pre>
+
+  <div class="callout blue">
+    <b>分类网络什么时候用？</b>只有<b>传统 <code class="inl">Detector</code></b>（UAV 主链路、yolov5 的角点矫正）和 <b>yolov8 分支</b>会调用
+    <code class="inl">Classifier</code>（<code class="inl">tiny_resnet.onnx</code>）。yolov5 / yolo11 的模型本身直接输出颜色与编号，不经过 tiny_resnet。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="d5">
+  <h2><span class="num">5</span>多线程与 MPC 链路</h2>
+  <p class="lead">两种"把耗时拆开"的方案，互不替代：<code>mt_standard</code> 拆检测，<code>standard_mpc</code> 拆规划。</p>
+
+  <h3>5.1 mt_standard：检测 / 跟踪 / 发命令 三线程</h3>
+<pre><span class="c">时间轴（同一帧的并行关系）</span>
+ detect_thread ── camera.read → MultiThreadDetector::push ─┐  queue_ (深度 16)
+                                                          │  图像 + t + InferRequest
+ main 线程 ────── cboard.mode → debug_pop ◀───────────────┘
+                → Solver::set_R_gimbal2world
+                → Tracker::track
+                → CommandGener::push(targets, t, bullet_speed, ypr)
+                                                          │  latest_ + condition_variable
+ CommandGener 线程 ────────────────────────────────────────┘
+                → Aimer::aim → Shooter::shoot → CBoard::send → Plotter::plot</pre>
+
+  <ul>
+    <li><code class="inl">MultiThreadDetector</code>：构造函数里除了 <code>yolo_</code> 还<b>单独编译一份 OpenVINO 模型</b>（THROUGHPUT 模式），用异步 <code>InferRequest</code> + <code>ThreadSafeQueue</code> 把"采集+推理"和"跟踪决策"解耦。</li>
+    <li><code class="inl">CommandGener</code>：只保留最新一份输入（<code>latest_</code>），按固定节奏产生命令，避免决策线程被检测阻塞。</li>
+    <li>打符分支仍在主线程同步执行：<code>Buff_Detector → buff_solver.solve → Small/BigTarget.get_target → buff_aimer.aim → cboard.send</code>。</li>
+  </ul>
+
+  <h3>5.2 standard_mpc：视觉线程 + 规划线程（串口云台）</h3>
+<pre>视觉线程                                    plan_thread（每 10ms）
+camera.read                                 target_queue(容量 1).front()
+gimbal.q(t) / gimbal.state()                Planner::plan(target, bullet_speed)
+solver.set_R_gimbal2world                   → Plan{control, fire,
+yolo.detect → tracker.track                   yaw, yaw_vel, yaw_acc,
+target_queue.push(target / nullopt)           pitch, pitch_vel, pitch_acc}
+                                            gimbal.send(...)   <span class="c">串口定长帧 + CRC16</span></pre>
+
+  <table>
+    <thead><tr><th>对比项</th><th>mt_standard</th><th>standard_mpc</th></tr></thead>
+    <tbody>
+      <tr><td>执行通道</td><td>io::CBoard（CAN，绝对角度命令）</td><td>io::Gimbal（串口，角度+速度+加速度）</td></tr>
+      <tr><td>决策器</td><td>Aimer（分段选板）</td><td>Planner（TinyMPC，HORIZON=100, DT=0.01）</td></tr>
+      <tr><td>打符</td><td>buff Aimer::aim</td><td>buff Aimer::mpc_aim</td></tr>
+      <tr><td>线程数</td><td>3（检测/跟踪/命令）</td><td>2（视觉 + 规划）</td></tr>
+      <tr><td>队列</td><td>检测队列 16 + latest_ 单槽</td><td>target_queue 容量 1（只保最新目标）</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ======================================================= -->
+<section id="d6">
+  <h2><span class="num">6</span>打符（能量机关）数据流</h2>
+  <p class="lead">和自瞄共享"相机 → 解算 → 滤波 → 下发"的骨架，但检测模型、目标模型和开火节奏完全不同。</p>
+
+  <div class="chain">
+    <div class="s" data-i="1"><div class="t">io::Camera::read / io::CBoard::imu_at</div>
+      <div class="d">同自瞄。</div></div>
+    <div class="s" data-i="2"><div class="t">auto_buff::Buff_Detector::detect(img) → std::optional&lt;PowerRune&gt;</div>
+      <div class="d"><code class="inl">YOLO11_BUFF::get_onecandidatebox</code> 取置信度最高的扇叶（4 box + 1 score + 6 关键点）
+        → <code class="inl">FanBlade</code> → <code class="inl">get_r_center</code>（第 5/6 点推圆心 + 二值化轮廓修正）→ <code class="inl">PowerRune</code>。</div></div>
+    <div class="s" data-i="3"><div class="t">auto_buff::Solver::solve(power_runes)</div>
+      <div class="d">对扇叶 6 点做 PnP（<code class="inl">OBJECT_POINTS</code> 写死为 3D 模板），得到世界系下的圆心与扇叶姿态。</div></div>
+    <div class="s" data-i="4"><div class="t">auto_buff::SmallTarget / BigTarget::get_target(p, t)</div>
+      <div class="d">EKF 估计圆心 + 转速/角度；<code class="inl">Voter</code> 判顺逆时针，<code class="inl">RANSAC 正弦拟合</code>估计大符转速曲线。</div></div>
+    <div class="s" data-i="5"><div class="t">auto_buff::Aimer::aim / mpc_aim</div>
+      <div class="d">按 <b>predict_time</b> 预测命中时刻的扇叶位置，按 <b>fire_gap_time</b> 控制连发节奏，输出 <code class="inl">io::Command</code>。</div></div>
+    <div class="s out" data-i="6"><div class="t">io::CBoard::send / io::Gimbal::send</div>
+      <div class="d">CAN 通道或串口通道。</div></div>
+  </div>
+
+  <div class="callout red">
+    <b>配置必须带 <code class="inl">fire_gap_time</code>：</b><code>buff_aimer.cpp</code> 构造函数强制读取该键。
+    <code>demo.yaml</code>、<code>sentry.yaml</code> 没有它，用它们跑打符会直接抛 yaml 异常——请用
+    <code class="inl">standard3 / standard4 / uav / ascento</code> 这四份配置。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="d7">
+  <h2><span class="num">7</span>哨兵全向感知链路（src/sentry.cpp）</h2>
+  <p class="lead">四路相机 + 决策器 + ROS2，是全仓库依赖最多的一条链路（只有装好 ROS2 才会编译）。</p>
+
+  <div class="pipe">
+    <span class="n">camera(前)</span><span class="ar">＋</span>
+    <span class="n">back_camera(后)</span><span class="ar">＋</span>
+    <span class="n">usbcam1 / usbcam2</span>
+    <span class="ar">→</span><span class="n core">YOLO</span>
+    <span class="ar">→</span><span class="n core">Decider</span>
+    <span class="ar">→</span><span class="n">Tracker</span>
+    <span class="ar">→</span><span class="n hot">Aimer | Decider.decide</span>
+    <span class="ar">→</span><span class="n">Shooter</span>
+    <span class="ar">→</span><span class="n">CBoard::send</span>
+    <span class="ar">＋</span><span class="n">ROS2::publish</span>
+  </div>
+
+  <ol>
+    <li><b>前置过滤：</b><code class="inl">ros2.subscribe_enemy_status()</code> → <code class="inl">decider.get_invincible_armor()</code>（无敌状态）→ <code class="inl">decider.armor_filter(armors)</code> → <code class="inl">decider.set_priority(armors)</code>。</li>
+    <li><b>正常跟踪：</b><code class="inl">tracker.track(armors, t)</code> 非 <code class="inl">lost</code> 时直接 <code class="inl">aimer.aim(...)</code>。</li>
+    <li><b>丢失找回：</b><code class="inl">tracker.state() == "lost"</code> 时调用
+      <code class="inl">decider.decide(yolo, gimbal_pos, usbcam1, usbcam2, back_camera)</code>，
+      内部用同一个 YOLO <b>依次</b>检测其他相机，按视场角差 <code class="inl">delta_angle</code> 给出转向命令。</li>
+    <li><b>开火与上报：</b><code class="inl">command.shoot = shooter.shoot(...)</code> → <code class="inl">cboard.send</code>；
+      <code class="inl">ros2.publish(decider.get_target_info(armors, targets))</code> 把目标信息发给导航。</li>
+  </ol>
+
+  <div class="callout green">
+    <b>线程模型：</b><code class="inl">USBCamera</code> 自带采集线程 + <code>ThreadSafeQueue</code>，所以 4 路相机可以并行；
+    前端工业相机仍是同步 <code class="inl">read()</code>。<br>
+    <b>sentry_multithread 的区别：</b>用 <code class="inl">Perceptron</code> 给 4 路 USB 相机各开一个推理线程（各持一份 YOLO 实例），
+    结果进 <code class="inl">ThreadSafeQueue&lt;DetectionResult&gt;</code>；主程序显式处理
+    <code class="inl">switching</code> 状态，按 <code class="inl">delta_yaw / delta_pitch</code> 先转向新目标再接管。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="d8">
+  <h2><span class="num">8</span>离线测试链路（不接硬件）</h2>
+
+  <div class="two">
+    <div class="box"><h6>tests/auto_aim_test.cpp</h6>
+      <p>输入 = <code class="inl">*.avi</code> + 同名 <code class="inl">*.txt</code>。每行 <code class="inl">t w x y z</code>，测试里
+      <code class="inl">solver.set_R_gimbal2world({w,x,y,z})</code> 复现录制时的云台姿态，其余与 <code class="inl">standard</code> 完全一致。</p>
+      <p>输出：<code class="inl">cv::imshow("reprojection")</code>（绿点=EKF 重投影，蓝点=瞄准点）+ Plotter UDP 曲线 + 每阶段耗时日志。</p></div>
+    <div class="box"><h6>tests/auto_buff_test.cpp</h6>
+      <p>同样的 avi+txt 机制，链路换成 <code class="inl">Buff_Detector → buff_solver → BigTarget → buff Aimer</code>。</p>
+      <p><span class="flag w">注意</span>默认 <code class="inl">configs/sentry.yaml</code> 缺 <code class="inl">fire_gap_time</code>，运行时要显式传 <code class="inl">configs/standard3.yaml</code>。</p></div>
+  </div>
+
+<pre>./build/auto_aim_test configs/demo.yaml assets/demo/demo            <span class="c"># 全片</span>
+./build/auto_aim_test configs/demo.yaml assets/demo/demo -s 100 -e 300  <span class="c"># 截取片段</span>
+./build/auto_buff_test configs/standard3.yaml &lt;你的buff视频&gt;</pre>
+
+  <p>相关 io 依赖只有 <code class="inl">tools</code>，所以离线测试不需要相机 / CAN，适合在没车的电脑上验证算法改动。</p>
+</section>
+
+<!-- ======================================================= -->
+<section id="d9">
+  <h2><span class="num">9</span>数据结构契约（模块之间传什么）</h2>
+  <p class="lead">整条链路的"接口"其实只有 6 个结构体，读懂它们就掌握了模块边界。</p>
+
+  <table>
+    <thead><tr><th>结构体</th><th>定义</th><th>关键字段</th><th>生产者 → 消费者</th></tr></thead>
+    <tbody>
+      <tr><td><code>auto_aim::Armor</code></td><td><code>tasks/auto_aim/armor.hpp</code></td>
+        <td><code>color / name / type / confidence / points[4] / box / pattern / xyz_in_world / ypr_in_world / yaw_raw / priority</code></td>
+        <td>YOLO / Detector → Tracker、Classifier、Solver</td></tr>
+      <tr><td><code>auto_aim::Target</code></td><td><code>target.hpp</code></td>
+        <td>11 维 EKF：<code>[x, vx, y, vy, z, vz, a, w, r, l, h]</code>；<code>armor_xyza_list()</code>、<code>predict()</code></td>
+        <td>Tracker → Aimer / Shooter / Planner</td></tr>
+      <tr><td><code>auto_buff::FanBlade</code></td><td><code>tasks/auto_buff/buff_type.hpp</code></td>
+        <td><code>center / points / angle / type(_target/_light/_unlight)</code></td>
+        <td>YOLO11_BUFF → Buff_Detector → Solver</td></tr>
+      <tr><td><code>auto_buff::PowerRune</code></td><td><code>buff_type.hpp</code></td>
+        <td><code>r_center / fanblades / light_num / xyz_in_world / ypr_in_world / ypd_in_world</code></td>
+        <td>Buff_Detector → Solver → Small/BigTarget</td></tr>
+      <tr><td><code>omniperception::DetectionResult</code></td><td><code>tasks/omniperception/detection.hpp</code></td>
+        <td><code>armors / timestamp / delta_yaw / delta_pitch</code></td>
+        <td>Perceptron → Tracker / Decider</td></tr>
+      <tr><td><code>io::Command</code></td><td><code>io/command.hpp</code></td>
+        <td><code>control / shoot / yaw / pitch / horizon_distance</code></td>
+        <td>Aimer/Planner → CBoard / Gimbal</td></tr>
+    </tbody>
+  </table>
+
+  <h3>坐标变换链（Solver 的核心）</h3>
+  <div class="pipe">
+    <span class="n">像素</span><span class="ar">─ PnP ─▶</span>
+    <span class="n">camera</span><span class="ar">─ R_camera2gimbal, t_camera2gimbal ─▶</span>
+    <span class="n">gimbal</span><span class="ar">─ R_gimbal2imubody, q(t) ─▶</span>
+    <span class="n hot">world</span>
+    <span class="ar">◀─ 反变换 ─</span><span class="n">reproject_armor / reproject_buff</span>
+  </div>
+  <p>自瞄与打符各自持有一份 <code class="inl">Solver</code>（<code class="inl">auto_aim::Solver</code> / <code class="inl">auto_buff::Solver</code>），读同一组标定 key，但 3D 模板点不同。</p>
+</section>
+
+<!-- ======================================================= -->
+<section id="d10">
+  <h2><span class="num">10</span>YAML → 类的映射</h2>
+  <p class="lead">一份 yaml 会被十几个对象分别读取。改参数前先确认"谁在读这个键"。</p>
+
+  <table>
+    <thead><tr><th>配置键（组）</th><th>读取者</th><th>影响</th></tr></thead>
+    <tbody>
+      <tr><td><code>camera_name / exposure_ms / gain / gamma / vid_pid</code></td><td><code>io::Camera</code></td><td>选海康/迈德相机与曝光</td></tr>
+      <tr><td><code>quaternion_canid / bullet_speed_canid / send_canid / can_interface</code></td><td><code>io::CBoard</code></td><td>CAN ID 与接口</td></tr>
+      <tr><td><code>com_port / yaw_kp / yaw_kd / pitch_kp / pitch_kd</code></td><td><code>io::Gimbal</code></td><td>串口云台</td></tr>
+      <tr><td><code>enemy_color / yolo_name / *_model_path / device / min_confidence / threshold / roi / use_roi / use_traditional</code></td><td><code>YOLOV5/8/11</code></td><td>检测器选择与后处理</td></tr>
+      <tr><td><code>classify_model</code></td><td><code>Classifier</code></td><td>tiny_resnet 路径</td></tr>
+      <tr><td><code>camera_matrix / distort_coeffs / R_camera2gimbal / t_camera2gimbal / R_gimbal2imubody</code></td><td><code>auto_aim::Solver</code>、<code>auto_buff::Solver</code></td><td>PnP 与坐标变换</td></tr>
+      <tr><td><code>min_detect_count / max_temp_lost_count / outpost_max_temp_lost_count</code></td><td><code>Tracker</code></td><td>状态机切换门限</td></tr>
+      <tr><td><code>yaw_offset / pitch_offset / comming_angle / leaving_angle / decision_speed / *_delay_time</code></td><td><code>Aimer</code>、<code>Planner</code></td><td>选板与提前量</td></tr>
+      <tr><td><code>first_tolerance / second_tolerance / judge_distance / auto_fire</code></td><td><code>Shooter</code></td><td>开火判定</td></tr>
+      <tr><td><code>fire_thresh / Q_yaw / R_yaw / max_yaw_acc / Q_pitch / R_pitch / max_pitch_acc</code></td><td><code>Planner</code>（TinyMPC）</td><td>规划器权重与约束</td></tr>
+      <tr><td><code>model</code>（buff_detector）</td><td><code>YOLO11_BUFF</code></td><td>打符 IR 路径</td></tr>
+      <tr><td><code>fire_gap_time / predict_time</code></td><td><code>auto_buff::Aimer</code></td><td>打符节奏与提前量</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <b>死配置（改了没反应）：</b><code>detect:</code> 整块（<code>brightness / contrast / morphology_size / R_contours / …</code>）、
+    <code>aim_time / wait_time / command_fire_gap</code>、<code>standard_fanblade_path</code>。
+    对应逻辑在代码里是硬编码的（例如 <code>Buff_Detector::handle_img</code> 的阈值 100 与 5×5 膨胀）。
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section id="d11">
+  <h2><span class="num">11</span>排错速查：从现象定位到层</h2>
+
+  <table>
+    <thead><tr><th>现象</th><th>先查哪一层</th><th>具体位置</th></tr></thead>
+    <tbody>
+      <tr><td>启动报 <code>Unknown yolo name</code></td><td>配置</td><td><code>yolo.cpp:16</code>，只认 <code>yolov5 / yolov8 / yolo11</code></td></tr>
+      <tr><td>找不到模型 / <code>.bin</code></td><td>资源路径</td><td>cwd 是否为仓库根；<code>.xml</code> 与 <code>.bin</code> 是否同目录同名</td></tr>
+      <tr><td>模型维度断言 / 崩溃</td><td>代码常量</td><td><code>yolo11.hpp class_num_=38</code>、buff <code>NUM_POINTS=6</code> 与权重输出行数是否一致；<code>yolov8.xml</code> 输入是 416（与代码 640 不兼容）</td></tr>
+      <tr><td>相机打不开</td><td>io</td><td><code>camera.cpp</code> 只支持 <code>mindvision / hikrobot</code>；SDK 架构见 <code>io/CMakeLists.txt</code></td></tr>
+      <tr><td>IMU 全 0 / 时间戳错</td><td>io</td><td><code>CBoard::imu_at</code> 依赖 CAN 帧频率；先跑 <code>cboard_test</code></td></tr>
+      <tr><td>有框但名字乱</td><td>tasks</td><td>传统/<code>yolov8</code> 分支看 <code>Classifier</code> 的 32×32 灰度裁剪；v5/v11 看模型类别输出顺序</td></tr>
+      <tr><td>矄准抖动 / 不收敛</td><td>tasks</td><td>Target 内部 EKF 的 Q/R（代码里）、<code>decision_speed</code>、<code>*_delay_time</code>；用 plotter 看 residual/nis</td></tr>
+      <tr><td>打符 miss / 空枪</td><td>tasks + 配置</td><td><code>predict_time</code>、<code>fire_gap_time</code>、<code>yaw/pitch_offset</code>；检测层看 6 个关键点是否贴扇叶</td></tr>
+      <tr><td>串口云台不动</td><td>io</td><td><code>GimbalToVision / VisionToGimbal</code> 的 CRC16 与字节序；先跑 <code>gimbal_test</code></td></tr>
+      <tr><td>没有 sentry 目标</td><td>构建</td><td>正常：未找到 ROS2 五件套时 CMake 会跳过 sentry</td></tr>
+    </tbody>
+  </table>
+
+<pre><span class="c"># 定位"谁在读这个 yaml 键"</span>
+grep -rn 'yaml\["' --include=*.cpp . | grep min_detect_count
+
+<span class="c"># 定位"这个函数被谁调用"</span>
+grep -rn "get_r_center\|CommandGener\|decide(" --include=*.cpp --include=*.hpp .</pre>
+
+  <div class="callout blue">
+    <b>读代码推荐顺序：</b><code>src/standard.cpp</code>（最小闭环）→ <code>yolo.cpp → yolos/yolov5.cpp</code>（检测）
+    → <code>tracker.cpp → target.cpp</code>（估计）→ <code>aimer.cpp</code>（决策）→ <code>io/cboard.cpp</code>（下发）。
+    打符把中间三段换成 <code>buff_*</code> 即可，骨架完全一致。
+  </div>
+</section>
+
+<footer>sp_vision_25 · 工程目录与调用数据流手册 · 与 modules.html / principle.html 配套</footer>
+</main>
+</div>
+<script>
+/* 让每张表格自己横向滚动，窄屏下不撑破页面 */
+document.querySelectorAll('section table').forEach(t=>{
+  const w=document.createElement('div'); w.className='tw';
+  t.parentNode.insertBefore(w,t); w.appendChild(t);
+});
+const links=[...document.querySelectorAll('nav.toc a')];
+const secs=links.map(a=>document.querySelector(a.getAttribute('href'))).filter(Boolean);
+const obs=new IntersectionObserver(es=>es.forEach(e=>{
+  if(e.isIntersecting) links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));
+}),{rootMargin:'-8% 0px -80% 0px'});
+secs.forEach(s=>obs.observe(s));
+</script>
+</body>
+</html>

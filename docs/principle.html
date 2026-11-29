@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>sp_vision_25 原理详解 · 实现与物理作用</title>
+<style>
+  :root{
+    --bg:#f6f7f9;
+    --card:#ffffff;
+    --ink:#1c2128;
+    --ink2:#4a5568;
+    --line:#e2e6ea;
+    --blue:#1e6feb;
+    --blue-l:#eaf2ff;
+    --green:#0f766e;
+    --green-l:#e6f7f4;
+    --orange:#b45309;
+    --orange-l:#fff5e6;
+    --red:#b42318;
+    --red-l:#fdeceb;
+    --purple:#6d28d9;
+    --purple-l:#f3ecff;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:system-ui,-apple-system,"Segoe UI","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
+    line-height:1.75; font-size:15.5px;
+  }
+  code,pre,.mono{font-family:"JetBrains Mono","Cascadia Code",Consolas,"Noto Sans Mono CJK SC",monospace;}
+
+  /* ---------- layout ---------- */
+  .wrap{display:grid;grid-template-columns:260px minmax(0,1fr);gap:28px;max-width:1400px;margin:0 auto;padding:0 24px 80px;}
+  nav.toc{
+    position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;
+    padding:28px 8px 28px 0;font-size:13.5px;
+  }
+  nav.toc h4{margin:0 0 10px;font-size:12px;letter-spacing:.14em;color:var(--ink2);text-transform:uppercase}
+  nav.toc a{display:block;padding:5px 10px;border-radius:8px;color:var(--ink2);text-decoration:none;border-left:2px solid transparent}
+  nav.toc a:hover{background:#eceff3;color:var(--ink)}
+  nav.toc a.sub{padding-left:22px;font-size:12.8px;opacity:.9}
+  nav.toc a.active{color:var(--blue);border-left-color:var(--blue);background:var(--blue-l);font-weight:600}
+  main{min-width:0;padding-top:24px}
+
+  /* ---------- hero ---------- */
+  header.hero{
+    background:linear-gradient(135deg,#101828 0%,#16305c 55%,#0b3f52 100%);
+    color:#fff;border-radius:18px;padding:38px 40px;margin-bottom:30px;
+    box-shadow:0 12px 40px rgba(16,24,40,.18);
+  }
+  header.hero .tag{display:inline-block;font-size:12px;letter-spacing:.16em;text-transform:uppercase;
+    background:rgba(255,255,255,.14);padding:4px 10px;border-radius:999px;margin-bottom:14px}
+  header.hero h1{margin:0 0 12px;font-size:30px;line-height:1.3;font-weight:750}
+  header.hero p{margin:0;color:#c7d4e8;font-size:14.5px;max-width:760px}
+  header.hero .formula{
+    margin-top:20px;display:inline-block;background:rgba(255,255,255,.08);
+    border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:12px 18px;
+    font-size:15px;letter-spacing:.02em;
+  }
+
+  /* ---------- section ---------- */
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:28px 32px;margin-bottom:24px;box-shadow:0 1px 3px rgba(16,24,40,.05)}
+  section > h2{
+    margin:0 0 6px;font-size:22px;font-weight:720;display:flex;align-items:center;gap:12px;
+  }
+  section > h2 .num{
+    flex:none;width:34px;height:34px;border-radius:10px;background:var(--blue);color:#fff;
+    display:grid;place-items:center;font-size:15px;font-weight:700;
+  }
+  section > .lead{color:var(--ink2);margin:0 0 20px;font-size:14.5px}
+  h3{font-size:16.5px;margin:26px 0 10px;font-weight:700}
+  h3::before{content:"";display:inline-block;width:4px;height:15px;background:var(--blue);
+    border-radius:2px;margin-right:9px;vertical-align:-2px}
+  p{margin:10px 0}
+  ul,ol{margin:10px 0;padding-left:22px}
+  li{margin:5px 0}
+
+  /* ---------- 双栏：实现 / 物理 ---------- */
+  .dual{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0}
+  @media(max-width:1000px){.dual{grid-template-columns:1fr}}
+  .panel{border-radius:12px;padding:14px 16px;border:1px solid;font-size:14.3px}
+  .panel .badge{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.06em;
+    padding:2px 9px;border-radius:999px;margin-bottom:8px}
+  .panel.impl{background:var(--blue-l);border-color:#cfe0ff}
+  .panel.impl .badge{background:#d6e6ff;color:#1a4fb0}
+  .panel.phys{background:var(--green-l);border-color:#bfe9e2}
+  .panel.phys .badge{background:#ccf0e9;color:#0b5c55}
+  .panel.warn{background:var(--orange-l);border-color:#f5dfb8;grid-column:1/-1}
+  .panel.warn .badge{background:#fbe2bd;color:#8a4a06}
+  .panel p:first-of-type{margin-top:0}
+  .panel p:last-child{margin-bottom:0}
+  .panel ul{margin:6px 0;padding-left:20px}
+
+  pre{background:#0f172a;color:#dbe6f5;padding:14px 16px;border-radius:10px;overflow-x:auto;
+    font-size:13px;line-height:1.6;margin:12px 0}
+  pre .c{color:#7d8ea8}
+  pre .k{color:#7dd3fc}
+  code.inl{background:#eef1f5;padding:1.5px 6px;border-radius:5px;font-size:13px;color:#0f3d8a}
+
+  .math{background:#f8fafc;border:1px dashed #cfd8e3;border-radius:10px;padding:14px 18px;
+    margin:14px 0;font-family:"JetBrains Mono",Consolas,monospace;font-size:14px;overflow-x:auto}
+  .math .note{display:block;font-family:system-ui,sans-serif;font-size:12.8px;color:var(--ink2);margin-top:8px}
+  .frac{display:inline-block;text-align:center;vertical-align:middle;margin:0 3px}
+  .frac .n{display:block;padding:0 4px;border-bottom:1px solid #54606f}
+  .frac .d{display:block;padding:0 4px}
+
+  /* ---------- flow ---------- */
+  .flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:0;margin:20px 0}
+  .flow .node{
+    flex:1 1 130px;min-width:120px;background:#fff;border:1.5px solid #cfd8e3;border-radius:12px;
+    padding:10px 12px;text-align:center;font-size:13px;position:relative;
+  }
+  .flow .node b{display:block;font-size:13.5px;margin-bottom:2px}
+  .flow .node span{display:block;color:var(--ink2);font-size:11.8px;line-height:1.45}
+  .flow .node.io{border-color:#f0c48a;background:#fffaf2}
+  .flow .node.algo{border-color:#b9cdf5;background:#f7faff}
+  .flow .arrow{flex:0 0 26px;display:grid;place-items:center;color:#9aa8bb;font-size:16px}
+
+  /* ---------- table ---------- */
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.8px}
+  th,td{border:1px solid var(--line);padding:8px 11px;text-align:left;vertical-align:top}
+  th{background:#f1f4f8;font-weight:650;font-size:13px}
+  tbody tr:nth-child(even){background:#fafbfc}
+  td code{font-size:12.8px}
+
+  /* ---------- state machine ---------- */
+  .fsm{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:18px 0}
+  .st{padding:9px 16px;border-radius:10px;font-size:13.5px;font-weight:650;border:1.5px solid}
+  .st.lost{background:var(--red-l);border-color:#f3c0bb;color:#8e2116}
+  .st.det{background:var(--orange-l);border-color:#f0d3a6;color:#8a4a06}
+  .st.trk{background:var(--green-l);border-color:#a9e0d6;color:#0b5c55}
+  .st.tmp{background:#fff8dc;border-color:#ead79a;color:#7a5c05}
+  .st.sw{background:var(--purple-l);border-color:#d8c8fb;color:#54259e}
+  .fsm .lbl{font-size:12.2px;color:var(--ink2);background:#f1f4f8;padding:5px 10px;border-radius:8px}
+
+  /* ---------- misc ---------- */
+  .kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:16px 0}
+  .kpi div{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .kpi b{display:block;font-size:20px;color:var(--blue);line-height:1.2}
+  .kpi span{font-size:12.5px;color:var(--ink2)}
+  .svgbox{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;margin:16px 0;overflow-x:auto;text-align:center}
+  .svgbox figcaption{font-size:12.8px;color:var(--ink2);margin-top:8px}
+  .fileref{font-size:12.5px;color:var(--ink2);font-family:"JetBrains Mono",Consolas,monospace;
+    background:#f4f6f9;border-radius:6px;padding:2px 7px;display:inline-block;margin:2px 0}
+  footer{color:var(--ink2);font-size:13px;text-align:center;padding:20px 0}
+  @media print{nav.toc{display:none}.wrap{grid-template-columns:1fr}section{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav class="toc">
+  <h4>目录</h4>
+  <a href="#s0">0 · 物理图景：我们要打什么</a>
+  <a href="#s1">1 · 全局流水线</a>
+  <a href="#s2">2 · 时间对齐（最容易被忽略）</a>
+  <a href="#s3">3 · 识别：像素是怎么来的</a>
+  <a href="#s4">4 · 解算：像素 → 三维位置</a>
+  <a href="#s5">5 · 估计：目标在怎么动</a>
+  <a class="sub" href="#s5-1">5.1 物理模型：旋转圆柱</a>
+  <a class="sub" href="#s5-2">5.2 观测方程与自适应噪声</a>
+  <a class="sub" href="#s5-3">5.3 状态机</a>
+  <a href="#s6">6 · 决策：云台该转到哪</a>
+  <a class="sub" href="#s6-1">6.1 弹道解算（物理核心）</a>
+  <a class="sub" href="#s6-2">6.2 经典决策器 Aimer</a>
+  <a class="sub" href="#s6-3">6.3 轨迹规划器 Planner</a>
+  <a href="#s7">7 · 开火：什么时候扣扳机</a>
+  <a href="#s8">8 · 通信：8 个字节怎么装下世界</a>
+  <a href="#s9">9 · 时间账本：15ms 花在哪</a>
+  <a href="#s10">10 · 参数速查（物理含义）</a>
+  <a href="#s11">11 · 读代码的 8 个坑</a>
+</nav>
+
+<main>
+
+<header class="hero">
+  <div class="tag">sp_vision_25 · 原理详解</div>
+  <h1>从「像素」到「子弹命中」<br>—— 每一行的实现细节与物理意义</h1>
+  <p>本文按数据流动顺序，逐个环节拆开自瞄系统：它<strong>物理上在解决什么问题</strong>，
+  以及代码<strong>用什么手段解决</strong>。每个环节都给出「实现」与「物理作用」两栏对照，
+  并标注对应源文件，方便你边读边对照。</p>
+  <div class="formula">命中 ⟺ 云台角 yaw<sub>gimbal</sub>(t) ≈ yaw<sub>target</sub>(t + t<sub>fly</sub>)</div>
+</header>
+
+<!-- ============================================================ -->
+<section id="s0">
+  <h2><span class="num">0</span>物理图景：我们到底在打什么</h2>
+  <p class="lead">先建立正确的物理直觉，后面所有代码都会变得"理所当然"。</p>
+
+  <h3>战场上的三个物理事实</h3>
+  <ol>
+    <li><strong>目标是会转的圆柱。</strong>机器人车身近似一个圆柱，四面挂着 4 块装甲板（部分兵种 3 块）。
+      小陀螺模式下整车绕自身竖直轴以 ω 旋转（常见 5–14 rad/s）。所以"装甲板"在做圆周运动，
+      而不是直线平移。</li>
+    <li><strong>子弹不是瞬到的。</strong>弹速 v₀ ≈ 22–28 m/s，打 3 m 外的目标飞行时间 t<sub>fly</sub> ≈ 0.11–0.14 s。
+      这期间目标已经转过去几十度。<strong>必须提前量</strong>，这是自瞄存在的根本理由。</li>
+    <li><strong>子弹会下坠。</strong>重力 g ≈ 9.78 m/s²，出膛后走抛物线。所以 pitch 不能对着目标直瞄，
+      必须抬高一个角度。</li>
+  </ol>
+
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">代码体现</span>
+      <p><span class="fileref">tasks/auto_aim/target.cpp</span> 里 EKF 的状态量第 6、7 维就是"转角 a"和"角速度 w"；
+      第 8 维是"半径 r"。这就是把"圆柱旋转"写进数学模型。</p>
+      <p><span class="fileref">tools/trajectory.cpp</span> 里用二次方程解抛射角，gravity 常量写死为 <code class="inl">9.7833</code>。</p>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <p>自瞄要解的是<strong>一个追及问题 + 一个弹道问题</strong>：</p>
+      <ul>
+        <li>追及：预测 t<sub>fly</sub> 后目标装甲板在哪（需要目标运动模型）；</li>
+        <li>弹道：为了击中那一点，枪管要抬多高（需要重力模型）。</li>
+      </ul>
+      <p>两者耦合：抬得高 → 飞得久 → 目标跑得更远 → 又要重新抬。所以代码里是<strong>迭代求解</strong>，不是一次算完。</p>
+    </div>
+  </div>
+
+  <h3>名词对照表（必须先统一）</h3>
+  <table>
+    <thead><tr><th>名词</th><th>物理含义</th><th>代码位置</th></tr></thead>
+    <tbody>
+      <tr><td><b>yaw</b></td><td>云台绕竖直轴的方位角，水平面内的左右</td><td><code>io::Command::yaw</code></td></tr>
+      <tr><td><b>pitch</b></td><td>枪管的俯仰角，抬头为正（代码注释明确"抬头为正"）</td><td><code>tools::Trajectory::pitch</code></td></tr>
+      <tr><td><b>四元数 q</b></td><td>描述云台在三维空间中姿态的 4 个数 (w,x,y,z)，无万向锁</td><td><code>io::CBoard::imu_at()</code></td></tr>
+      <tr><td><b>ypd</b></td><td>球坐标：yaw 方位角 / pitch 俯仰角 / distance 距离</td><td><code>tools::xyz2ypd()</code></td></tr>
+      <tr><td><b>装甲板 id</b></td><td>圆柱上第几块板（0,1,2,3），决定它相对旋转中心的角度偏移</td><td><code>Target::h_armor_xyz(x, id)</code></td></tr>
+      <tr><td><b>小陀螺</b></td><td>整车高速自旋，ω 可达 14 rad/s，周期 0.45 s</td><td>判据 <code>ekf_x()[7]</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="s1">
+  <h2><span class="num">1</span>全局流水线：七个环节</h2>
+  <p class="lead">整个自瞄就是下面这条链，一个主循环跑一遍 = 处理一帧 = 发一条指令。</p>
+
+  <div class="flow">
+    <div class="node io"><b>① 取图</b><span>Camera::read<br>img + 时间戳 t</span></div>
+    <div class="arrow">→</div>
+    <div class="node io"><b>② 取姿态</b><span>CBoard::imu_at(t)<br>四元数 slerp</span></div>
+    <div class="arrow">→</div>
+    <div class="node algo"><b>③ 识别</b><span>YOLO / Detector<br>4 个角点 + 类别</span></div>
+    <div class="arrow">→</div>
+    <div class="node algo"><b>④ 解算</b><span>Solver::solve<br>PnP → 世界坐标</span></div>
+    <div class="arrow">→</div>
+    <div class="node algo"><b>⑤ 估计</b><span>Tracker::track<br>EKF → Target</span></div>
+    <div class="arrow">→</div>
+    <div class="node algo"><b>⑥ 决策</b><span>Aimer / Planner<br>瞄准点 + 角度</span></div>
+    <div class="arrow">→</div>
+    <div class="node algo"><b>⑦ 开火</b><span>Shooter::shoot<br>是否允许发射</span></div>
+    <div class="arrow">→</div>
+    <div class="node io"><b>⑧ 下发</b><span>CBoard::send<br>CAN 8 字节</span></div>
+  </div>
+
+  <p>对应最短的主循环 <span class="fileref">src/standard.cpp</span>：</p>
+<pre><span class="c">// 主循环：一帧一次，约 100 Hz</span>
+<span class="k">while</span> (!exiter.exit()) {
+  camera.read(img, t);                 <span class="c">// ① 取图 + 时间戳</span>
+  q = cboard.imu_at(t - 1ms);          <span class="c">// ② 取「曝光那一刻」的云台姿态</span>
+  solver.set_R_gimbal2world(q);        <span class="c">//    更新云台→世界旋转矩阵</span>
+
+  <span class="k">auto</span> armors  = detector.detect(img);              <span class="c">// ③ 识别</span>
+  <span class="k">auto</span> targets = tracker.track(armors, t);          <span class="c">// ④⑤ 解算 + 估计</span>
+  <span class="k">auto</span> command = aimer.aim(targets, t, cboard.bullet_speed); <span class="c">// ⑥ 决策</span>
+  cboard.send(command);                             <span class="c">// ⑦⑧ 开火位 + 下发</span>
+}</pre>
+
+  <div class="panel warn">
+    <span class="badge">注意</span>
+    <p>上面代码里 <code class="inl">tracker.track()</code> 内部会调用 <code class="inl">solver.solve()</code>，
+    所以 ④ 解算其实藏在 ⑤ 里面（<span class="fileref">tracker.cpp</span> → <span class="fileref">Target</span> 构造）。
+    读代码时不要以为漏了一步。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="s2">
+  <h2><span class="num">2</span>时间对齐：最容易被新手忽略、却最要命的一环</h2>
+  <p class="lead">"图像是哪一刻拍的？那一刻云台指向哪？"——这两件事必须对齐到微秒级。</p>
+
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">实现</span>
+      <p><span class="fileref">io/cboard.cpp → CBoard::imu_at(t)</span></p>
+      <p>下位机以约 1 kHz 通过 CAN 上报四元数，每帧记录<b>收到时刻</b>，塞进线程安全队列。
+      查询时在队列里找到时间戳<strong>跨过 t 的前后两帧</strong>，做球面线性插值：</p>
+<pre>q_a = 前一帧姿态, t_a
+q_b = 后一帧姿态, t_b
+k   = (t - t_a) / (t_b - t_a)
+q   = slerp(q_a, q_b, k)</pre>
+      <p>注意 <code class="inl">cboard.imu_at(t - 1ms)</code> 里的 <code class="inl">-1ms</code>：
+      图像时间戳是"采集完成"时刻，减 1ms 是为了补偿曝光/传输的中间时刻。</p>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <p>相机 100 Hz、IMU 1000 Hz，两者不同步。若直接取"最新的 IMU 值"，就会有 0–10 ms 的随机错位。</p>
+      <p>云台若以 10 rad/s 转动，10 ms 就是 <strong>0.1 rad ≈ 5.7°</strong> 的角度误差，
+      在 3 m 处折算成 <strong>30 cm</strong> 的横向位置误差——足够打空。</p>
+      <p>插值相当于"用两帧已知姿态反推出这一瞬间的姿态"，把误差压到亚毫秒级。
+      为什么用 <b>slerp</b> 而不是线性插值？因为四元数是单位球面上的点，
+      球面插值保证插出来的仍是合法旋转（模长 1），线性插值会插出非单位四元数，旋转会畸变。</p>
+    </div>
+  </div>
+
+  <div class="panel warn">
+    <span class="badge">物理直觉</span>
+    <p>这是"<b>时空一致性</b>"问题：识别用的是 t 时刻的像素，解算必须用 t 时刻的姿态。
+    用错时刻的姿态 = 认为"我拍照时枪管指向 A，实际指向 B"，整条几何链全歪。
+    所以 <b>自瞄的第一个 bug 往往不是算法，而是时间戳</b>。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="s3">
+  <h2><span class="num">3</span>识别：像素是怎么来的</h2>
+  <p class="lead">目标：在一张 1280×1024 的图里，找出"装甲板"这个物体，并给出它的 4 个角点。</p>
+
+  <h3>3.1 两条并行路线</h3>
+  <table>
+    <thead><tr><th>路线</th><th>实现方式</th><th>物理依据</th><th>文件</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>神经网络</b><br>（主力）</td>
+        <td>YOLOv5 / v8 / 11，OpenVINO 推理，输出 4 个关键点 + 类别 + 置信度</td>
+        <td>装甲板有固定外观（灯条、数字、颜色），学习到的特征比手写规则更鲁棒，
+        抗光照、抗模糊</td>
+        <td><span class="fileref">yolo.cpp</span> <span class="fileref">yolos/yolov5.cpp</span></td>
+      </tr>
+      <tr>
+        <td><b>传统图像处理</b></td>
+        <td>颜色阈值 → 找灯条轮廓 → 两两配对 → 几何校验</td>
+        <td>装甲板物理结构固定：两条平行灯条 + 中间夹数字，可用几何约束（长宽比、角度）筛选</td>
+        <td><span class="fileref">detector.cpp</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>3.2 关键点为什么要 4 个（而不是 1 个中心点）</h3>
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">实现</span>
+      <p><code class="inl">yaml</code> 里 <code class="inl">use_traditional: true</code> 时，神经网络的框会再经过传统方法精修角点
+      （PCA 回归角点，见 <span class="fileref">detector.cpp</span>）。</p>
+      <p>输出结构：<code class="inl">Armor{ points(4个角点), color, name(1~5/哨兵/前哨/基地), type(大/小), confidence }</code></p>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <p>只有 1 个中心点，你只知道"它在这条视线上"，<strong>不知道远近，也不知道它朝向哪</strong>。</p>
+      <p>4 个角点提供了两样物理信息：</p>
+      <ul>
+        <li><b>大小</b>：已知装甲板真实宽度 135 mm/230 mm、灯条长 56 mm，
+        成像大小 → 距离（透视投影的可逆性）；</li>
+        <li><b>形状畸变</b>：装甲板是平面矩形，斜着看会变成梯形，梯形的变形量 → 它的朝向角 yaw。</li>
+      </ul>
+      <p>这两条直接决定了下一步能不能做 PnP。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="s4">
+  <h2><span class="num">4</span>解算：像素 → 三维世界坐标</h2>
+  <p class="lead">这是全项目几何最密集的一段，<span class="fileref">tasks/auto_aim/solver.cpp</span>。</p>
+
+  <h3>4.1 主链路：三步坐标变换</h3>
+  <div class="flow">
+    <div class="node algo"><b>像素 (u,v)</b><span>识别输出的 4 角点</span></div>
+    <div class="arrow">→</div>
+    <div class="node algo"><b>相机系</b><span>solvePnP(IPPE)<br>xyz_in_camera</span></div>
+    <div class="arrow">→</div>
+    <div class="node algo"><b>云台系</b><span>R_camera2gimbal, t_camera2gimbal<br>手眼标定</span></div>
+    <div class="arrow">→</div>
+    <div class="node algo"><b>世界系</b><span>R_gimbal2world<br>来自 IMU 四元数</span></div>
+  </div>
+
+<pre>cv::solvePnP(object_points, armor.points,
+             camera_matrix_, distort_coeffs_, rvec, tvec,
+             <span class="k">false</span>, cv::SOLVEPNP_IPPE);
+
+armor.xyz_in_gimbal = R_camera2gimbal_ * xyz_in_camera + t_camera2gimbal_;
+armor.xyz_in_world  = R_gimbal2world_  * armor.xyz_in_gimbal;</pre>
+
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">实现要点</span>
+      <ul>
+        <li><b>物体点</b>定义在装甲板自身坐标系（x=0 的平面上）：
+        <code class="inl">y = ±135/2 mm</code>、<code class="inl">z = ±56/2 mm</code>；
+        大装甲板把 135 换成 230。</li>
+        <li><b><code class="inl">SOLVEPNP_IPPE</code></b>：专门解"平面目标"的 PnP。
+        普通 4 点 PnP 会出现<b>两组解</b>（镜像歧义），IPPE 用平面约束把解唯一化。</li>
+        <li><b>手眼标定</b> <code class="inl">R_camera2gimbal / t_camera2gimbal</code> 来自
+        <span class="fileref">calibration/calibrate_handeye.cpp</span>，作用是补偿"相机装歪了、装偏了"。</li>
+        <li><b>R_gimbal2world</b> 的算法：
+<pre>R_gimbal2world = R_gimbal2imubodyᵀ · R_imubody2imuabs · R_gimbal2imubody</pre>
+        这是一个<b>相似变换</b>（基变换）：IMU 装在云台上的角度与云台本体不同，先换到 IMU 坐标系，
+        乘上绝对姿态，再换回来。</li>
+      </ul>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <p><b>solvePnP 在物理上做的是"三角测量"：</b>已知物体的真实尺寸和它在图像上的投影，
+      反推出它相对相机的位置和姿态。本质是解一个投影方程：</p>
+      <div class="math">s·[u, v, 1]ᵀ = K · (R · P + t)<span class="note">K: 内参（焦距/主点）　R,t: 待求位姿　P: 物体点（已知尺寸）</span></div>
+      <p><b>为什么要转到世界系？</b> 因为云台在动。若把目标位置记在相机系里，
+      云台一转，同一个静止目标的坐标就变了，卡尔曼滤波会以为目标在飞。
+      世界系是"地面固定的水平坐标系"，静止目标在那里坐标恒定——这是做运动估计的前提。</p>
+      <p><b>为什么必须有内参 K？</b> K 描述"镜头把多大角度映射到多少像素"，是相机的物理属性。
+      没有它，像素和角度之间没有换算关系，距离无从谈起。</p>
+    </div>
+  </div>
+
+  <h3>4.2 yaw 优化：为什么单目测 yaw 很难</h3>
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">实现</span>
+      <p><span class="fileref">solver.cpp → optimize_yaw()</span>：在 PnP 给出的 yaw 附近一个小角度范围内
+      （<code class="inl">SEARCH_RANGE</code>）扫描，对每个候选 yaw 做<b>重投影</b>，
+      计算"投影回图像的 4 个点"与"实际检测到的 4 个点"的距离误差，取误差最小的那个。</p>
+<pre><span class="k">for</span> (yaw in [yaw0 - range/2, yaw0 + range/2])
+    err = |projectPoints(yaw) - armor.points|²
+best_yaw = argmin(err)</pre>
+      <p>平衡步兵（big 且 3/4/5 号）<b>跳过</b>此步，因为它们的装甲板不是水平安装，pitch 假设不成立。</p>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <p>装甲板绕自身竖直轴旋转时，正面看到的内容几乎不变（矩形还是矩形，只是略微变窄），
+      像素变化极小 → <b>yaw 在数学上是"弱可观测"的</b>。</p>
+      <p>重投影误差最小的 yaw，物理上就是"最符合这张图的朝向"。
+      但它的精度天然不高，所以后面 EKF 里给 yaw 的观测噪声设成<b>随偏离角与距离放大</b>
+      （见 5.2），让滤波器自己决定"这次 yaw 该信多少"。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="s5">
+  <h2><span class="num">5</span>估计：从"这一帧看到什么"到"敌人在怎么动"</h2>
+  <p class="lead">识别只给瞬间观测，噪声大、还常有遮挡。要用卡尔曼滤波把"瞬时观测"变成"稳定运动状态"。</p>
+
+  <h3 id="s5-1">5.1 物理模型：一个旋转的圆柱</h3>
+  <p><span class="fileref">target.cpp</span> 里定义的状态向量（11 维）：</p>
+  <table>
+    <thead><tr><th>索引</th><th>符号</th><th>物理含义</th><th>单位</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td>x</td><td>旋转中心的世界 x 坐标</td><td>m</td></tr>
+      <tr><td>1</td><td>vx</td><td>中心 x 方向速度（平移）</td><td>m/s</td></tr>
+      <tr><td>2</td><td>y</td><td>旋转中心的世界 y 坐标</td><td>m</td></tr>
+      <tr><td>3</td><td>vy</td><td>中心 y 方向速度</td><td>m/s</td></tr>
+      <tr><td>4</td><td>z</td><td>旋转中心的高度</td><td>m</td></tr>
+      <tr><td>5</td><td>vz</td><td>竖直速度（跳坡/无人机用）</td><td>m/s</td></tr>
+      <tr><td>6</td><td><b>a</b></td><td>第 0 块装甲板相对中心的方位角</td><td>rad</td></tr>
+      <tr><td>7</td><td><b>w</b></td><td>自旋角速度 ω（小陀螺快慢）</td><td>rad/s</td></tr>
+      <tr><td>8</td><td><b>r</b></td><td>圆柱半径（装甲板到中心距离）</td><td>m</td></tr>
+      <tr><td>9</td><td><b>l</b></td><td>第二对装甲板的半径差（r₂ − r₁）</td><td>m</td></tr>
+      <tr><td>10</td><td><b>h</b></td><td>第二对装甲板的高度差（z₂ − z₁）</td><td>m</td></tr>
+    </tbody>
+  </table>
+
+  <div class="svgbox">
+    <svg width="640" height="330" viewBox="0 0 640 330" role="img" aria-label="小陀螺俯视图">
+      <defs>
+        <marker id="ah" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+          <path d="M0,0 L7,3 L0,6 z" fill="#54606f"/>
+        </marker>
+        <marker id="ahr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+          <path d="M0,0 L7,3 L0,6 z" fill="#b42318"/>
+        </marker>
+      </defs>
+      <!-- 世界坐标 -->
+      <line x1="40" y1="300" x2="610" y2="300" stroke="#c3cbd6" stroke-width="1.5"/>
+      <line x1="40" y1="300" x2="40" y2="30" stroke="#c3cbd6" stroke-width="1.5"/>
+      <text x="596" y="320" font-size="13" fill="#54606f">x (m)</text>
+      <text x="18" y="40" font-size="13" fill="#54606f">y (m)</text>
+      <!-- 云台原点 -->
+      <circle cx="40" cy="300" r="6" fill="#1e6feb"/>
+      <text x="14" y="322" font-size="12" fill="#1e6feb" font-weight="700">云台</text>
+      <!-- 目标圆 -->
+      <circle cx="380" cy="150" r="86" fill="#eaf2ff" stroke="#1e6feb" stroke-dasharray="6 4" stroke-width="1.5"/>
+      <circle cx="380" cy="150" r="4.5" fill="#1e2a3a"/>
+      <text x="330" y="146" font-size="12" fill="#1e2a3a">旋转中心 (x,y)</text>
+      <!-- 半径 r -->
+      <line x1="380" y1="150" x2="380" y2="64" stroke="#0f766e" stroke-width="2" marker-end="url(#ah)"/>
+      <text x="388" y="105" font-size="12.5" fill="#0f766e" font-weight="700">r 半径</text>
+      <!-- 装甲板 -->
+      <rect x="352" y="46" width="56" height="14" rx="3" fill="#b42318"/>
+      <text x="416" y="57" font-size="12" fill="#b42318" font-weight="700">id 0 (a)</text>
+      <rect x="352" y="240" width="56" height="14" rx="3" fill="#8e2116" opacity=".55"/>
+      <text x="416" y="252" font-size="12" fill="#8e2116">id 2 (a+π)</text>
+      <rect x="454" y="122" width="14" height="56" rx="3" fill="#b45309"/>
+      <text x="474" y="156" font-size="12" fill="#b45309">id 1 (a+π/2)</text>
+      <rect x="292" y="122" width="14" height="56" rx="3" fill="#b45309" opacity=".55"/>
+      <text x="196" y="156" font-size="12" fill="#b45309">id 3 (a+3π/2)</text>
+      <!-- 视向 -->
+      <line x1="40" y1="300" x2="378" y2="152" stroke="#6d28d9" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+      <text x="150" y="232" font-size="12" fill="#6d28d9">视线方向 azim = atan2(y, x)</text>
+      <!-- 旋转 -->
+      <path d="M 300 88 A 96 96 0 0 1 300 212" fill="none" stroke="#0f766e" stroke-width="1.6" marker-end="url(#ah)" opacity=".8"/>
+      <text x="238" y="146" font-size="12.5" fill="#0f766e" font-weight="700">ω (rad/s)</text>
+      <text x="60" y="48" font-size="12.5" fill="#4a5568">俯视 xy 平面 · 世界系（地面固定）</text>
+    </svg>
+    <figcaption>图 1 · 整车估计器的物理模型：4 块装甲板按 id 均匀分布在一个半径 r 的圆上，整体以 ω 旋转、以 (vx,vy) 平移。</figcaption>
+  </div>
+
+  <h3 id="s5-2">5.2 观测方程：模型怎么"对上"图像</h3>
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">实现</span>
+      <p><span class="fileref">target.cpp → h_armor_xyz(x, id)</span> 把状态映射成第 id 块装甲板的位置：</p>
+<pre>angle = limit_rad(x[6] + id * 2π / N)
+r     = (id 属于第二对) ? x[8] + x[9] : x[8]
+z     = (id 属于第二对) ? x[4] + x[10] : x[4]
+armor_x = x[0] - r·cos(angle)
+armor_y = x[2] - r·sin(angle)</pre>
+      <p>观测量取<b>球坐标</b> <code class="inl">[ypd_yaw, ypd_pitch, distance, armor_yaw]</code>，
+      噪声矩阵 <code class="inl">R_dig</code> 是<b>自适应</b>的：</p>
+<pre>R = diag( 4e-3, 4e-3,
+         log(|Δangle|+1) + 1,          <span class="c">// 距离越远越不可信</span>
+         log(dist+1)/200 + 9e-2 )      <span class="c">// yaw 越侧对越不可信</span></pre>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <p><b>h(x) 的物理含义</b>：告诉你"如果敌人真是这样的状态，我应该看到什么"。
+      EKF 每次用真实观测去对比这个预测，差多少就修正多少。</p>
+      <p><b>为什么用球坐标而不是直角坐标？</b> 测量噪声的物理来源是"角度误差"和"距离误差"，
+      它们在球坐标里近似不相关、方差稳定；在直角坐标里则会随距离耦合放大。</p>
+      <p><b>自适应 R 的物理直觉</b>：距离越远，同样的角度误差对应越大的位置误差；
+      装甲板越"侧对"相机，单目越看不出它的 yaw。代码用对数函数把这两个趋势写成方差，
+      等价于"我不确定，请少信我一点"。</p>
+      <p><b>l 和 h 存在的理由</b>：4 块装甲板并不完全对称（正面 135 mm 与侧面 230 mm 的安装半径/高度差），
+      所以第二对要额外用 <code class="inl">r+l</code>、<code class="inl">z+h</code> 来修正，否则模型会一直"对不齐"。</p>
+    </div>
+  </div>
+
+  <h3 id="s5-3">5.3 状态机：什么时候信、什么时候丢</h3>
+  <div class="fsm">
+    <span class="st lost">lost 丢失</span><span class="lbl">连续检测到 →</span>
+    <span class="st det">detecting 确认中</span><span class="lbl">计数 ≥ min_detect_count(5) 且 EKF 收敛 →</span>
+    <span class="st trk">tracking 跟踪中</span>
+  </div>
+  <div class="fsm">
+    <span class="st trk">tracking</span><span class="lbl">本帧无检测 →</span>
+    <span class="st tmp">temp_lost 暂时丢失</span><span class="lbl">丢帧 &gt; max_temp_lost_count(15/前哨 75) →</span>
+    <span class="st lost">lost</span>
+    <span class="lbl">　出现更高优先级目标 →</span><span class="st sw">switching</span>
+  </div>
+
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">实现</span>
+      <p><span class="fileref">tracker.cpp → state_machine()</span> 是纯计数的有限状态机；
+      <code class="inl">diverged()</code> 检查半径 r 是否跑出 0.05–0.5 m 的物理合理区间，
+      一旦发散直接判 lost。</p>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <ul>
+        <li><b>确认期（5 帧 ≈ 50 ms）</b>：防止把一张误检的图当成敌人，建立"假的运动模型"。</li>
+        <li><b>容忍期（15 帧 ≈ 150 ms）</b>：装甲板转到背面、被队友挡住、短暂过曝，都属正常遮挡，
+        此时<b>只用模型外推</b>，不丢目标。这就是小陀螺能连续跟踪的关键。</li>
+        <li><b>前哨站 75 帧</b>：前哨站转速慢、遮挡久，需要更长容忍。</li>
+        <li><b>发散检测</b>：单目测距一旦被错误关联（把不同装甲板当同一块），EKF 会"越算越离谱"，
+        半径跑到负数或几米。用物理常识兜底，比调参数更可靠。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="s6">
+  <h2><span class="num">6</span>决策：云台该转到哪，开火该等多久</h2>
+  <p class="lead">有了目标状态，就能算任意时刻每块装甲板在哪。决策要回答两个问题：<b>打哪一块</b>、<b>提前多少时间</b>。</p>
+
+  <h3 id="s6-1">6.1 弹道解算：pitch 的物理核心</h3>
+  <p><span class="fileref">tools/trajectory.cpp</span>（整个文件不到 40 行，但物理含量最高）：</p>
+
+  <div class="svgbox">
+    <svg width="660" height="320" viewBox="0 0 660 320" role="img" aria-label="弹道侧视图">
+      <defs>
+        <marker id="ah2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+          <path d="M0,0 L7,3 L0,6 z" fill="#54606f"/>
+        </marker>
+      </defs>
+      <line x1="50" y1="270" x2="630" y2="270" stroke="#c3cbd6" stroke-width="1.5"/>
+      <text x="612" y="292" font-size="12.5" fill="#54606f">水平距离 d (m)</text>
+      <line x1="50" y1="270" x2="50" y2="30" stroke="#c3cbd6" stroke-width="1.5"/>
+      <text x="24" y="40" font-size="12.5" fill="#54606f">h (m)</text>
+      <!-- 枪口 -->
+      <circle cx="50" cy="270" r="6" fill="#1e6feb"/>
+      <text x="16" y="290" font-size="12" fill="#1e6feb" font-weight="700">枪口</text>
+      <!-- 抛物线 -->
+      <path d="M50,270 Q 300,60 545,175" fill="none" stroke="#b42318" stroke-width="2.6"/>
+      <circle cx="545" cy="175" r="7" fill="#b42318"/>
+      <text x="556" y="170" font-size="12.5" fill="#b42318" font-weight="700">目标装甲板</text>
+      <!-- 直瞄虚线 -->
+      <line x1="50" y1="270" x2="545" y2="175" stroke="#8a94a6" stroke-dasharray="6 5" stroke-width="1.4"/>
+      <text x="250" y="205" font-size="12" fill="#8a94a6">直瞄方向（会打低）</text>
+      <!-- pitch 角 -->
+      <path d="M 130 270 A 80 80 0 0 0 120 232" fill="none" stroke="#0f766e" stroke-width="2"/>
+      <text x="136" y="252" font-size="12.5" fill="#0f766e" font-weight="700">pitch ↑</text>
+      <!-- d 标注 -->
+      <line x1="50" y1="300" x2="545" y2="300" stroke="#54606f" stroke-width="1" marker-end="url(#ah2)"/>
+      <text x="270" y="316" font-size="12" fill="#54606f">d</text>
+      <!-- h 标注 -->
+      <line x1="572" y1="270" x2="572" y2="175" stroke="#54606f" stroke-width="1" marker-end="url(#ah2)"/>
+      <text x="580" y="226" font-size="12" fill="#54606f">h</text>
+      <text x="60" y="52" font-size="12.5" fill="#4a5568">侧视图 · 子弹只受重力（忽略空气阻力）</text>
+    </svg>
+    <figcaption>图 2 · 抛体运动：子弹要"抬高一点、画个弧线"才能打到目标；抬多少由 d、h、v₀ 决定。</figcaption>
+  </div>
+
+  <div class="math">
+    水平：d = v₀·cos(θ)·t 　　竖直：h = v₀·sin(θ)·t − ½·g·t²
+    <hr style="border:none;border-top:1px dashed #cfd8e3;margin:10px 0">
+    消去 t 并令 u = tan(θ)：
+    a·u² − d·u + (a + h) = 0，其中 a = g·d² / (2·v₀²)
+    <span class="note">代码里 a,b,c 三个变量就是这三个系数；delta &lt; 0 表示"超出射程"，物理上就是子弹够不到。</span>
+  </div>
+
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">实现</span>
+<pre>a = g*d*d/(2*v0*v0);
+delta = d*d - 4*a*(a+h);
+<span class="k">if</span> (delta &lt; 0) { unsolvable = <span class="k">true</span>; <span class="k">return</span>; }
+tan_pitch = (d ± sqrt(delta)) / (2*a);      <span class="c">// 两个解</span>
+<span class="c">// 取飞行时间较短的「低伸弹道」</span>
+pitch    = (t1 &lt; t2) ? pitch_1 : pitch_2;
+fly_time = d / (v0 * cos(pitch));</pre>
+      <p>调用方在 <span class="fileref">aimer.cpp</span> 里<b>迭代 10 次</b>：
+      瞄准点距离 → 算 fly_time → 预测目标 → 新瞄准点 → 新 fly_time，
+      直到相邻两次 fly_time 差 &lt; 1 ms（收敛）。</p>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <ul>
+        <li><b>两个解</b>：同一个目标可以用"平射"或"吊射"两种弧线打到。代码选飞行时间短的，
+        因为飞得越久目标跑得越远、误差越大。物理上这叫<b>"低伸弹道"</b>。</li>
+        <li><b>g = 9.7833</b>：不是 9.8，是国内多数地区的实测重力加速度，
+        对 5 m 外目标，0.02 的差异会带来厘米级落点偏差。</li>
+        <li><b>为什么要迭代</b>：t<sub>fly</sub> 依赖距离，距离依赖"目标在 t+t<sub>fly</sub> 时刻在哪"，
+        而后者又依赖 t<sub>fly</sub>。这是<b>不动点问题</b>，只能迭代。
+        不迭代直接一次算完，高转速下会偏差好几度。</li>
+        <li><b>忽略空气阻力</b>：RM 弹丸短距离（&lt; 8 m）下阻力影响小，
+        但这也是远距离时误差主要来源之一，所以 readme 用"综合延迟"参数去补。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 id="s6-2">6.2 经典决策器 Aimer（<span class="fileref">aimer.cpp</span>）</h3>
+  <p>核心函数 <code class="inl">choose_aim_point(target)</code>：从当前 4 块装甲板的预测位置里挑一块。</p>
+
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">实现（三条分支）</span>
+      <ol>
+        <li><b>还没跳变过</b>：<code class="inl">if (!target.jumped)</code> 直接用第 0 块。</li>
+        <li><b>低速 / 不转</b>：筛出 |Δangle| ≤ 60° 的装甲板（能打到的），
+        若有 2 块可选则进入 <b>lock_id 锁定模式</b>，避免在两个 45° 板之间来回跳。</li>
+        <li><b>高速小陀螺</b>：用 <code class="inl">coming_angle</code>（55°）与
+        <code class="inl">leaving_angle</code>（20°）判定"
+        哪块板正在<b>迎面转来</b>"，优先打它。</li>
+      </ol>
+<pre><span class="c">// Δangle = 装甲板相对旋转中心连线的夹角</span>
+<span class="k">if</span> (ω &gt; 0 &amp;&amp; Δangle &lt;  leaving_angle) <span class="k">return</span> 这块;
+<span class="k">if</span> (ω &lt; 0 &amp;&amp; Δangle &gt; -leaving_angle) <span class="k">return</span> 这块;</pre>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用（为什么这么挑）</span>
+      <ul>
+        <li><b>只有"迎面转来"的板值得打</b>：背面转走的板，子弹飞到时它已经藏到车身后面了，
+        几何上打不中。这就是 coming/leaving 角阈值的物理来源。</li>
+        <li><b>锁定模式</b>：两块板对称时，若每帧都重新选"更近的"，瞄准点会左右横跳
+        （目标轨迹出现方波），云台来回甩、一发都打不中。锁定 = 工程上的"迟滞"。</li>
+        <li><b>前哨站特殊阈值（70°/30°）</b>：前哨站结构不同、转速慢，几何遮挡关系也不同。</li>
+        <li><b>yaw_offset / pitch_offset</b>：补偿机械安装误差与弹道系统偏差（弹丸初速标称值与实际值的差），
+        单位是度，在 yaml 里调。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">延迟补偿</span>
+<pre>delay_time = |ω| &gt; decision_speed ? high_speed_delay_time
+                                   : low_speed_delay_time;
+dt = (now - timestamp) + delay_time;
+target.predict(future);</pre>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <p>从"曝光"到"指令到达下位机"有处理与传输耗时；从"开火指令"到"子弹出膛"还有摩擦轮加速耗时。
+      这一步把目标再往前推一段，让瞄准点落在<b>子弹真正到达的时刻</b>。
+      高速旋转时这段延迟造成的角度误差更大，所以按转速分两档参数。</p>
+    </div>
+  </div>
+
+  <h3 id="s6-3">6.3 轨迹规划器 Planner（<span class="fileref">planner/planner.cpp</span>）</h3>
+  <p>这是 25 赛季的创新：不再"逐点重选瞄准板"，而是<b>规划一整段连续轨迹</b>。</p>
+
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">实现（模型 + 求解）</span>
+      <p>状态 <code class="inl">[角度, 角速度]</code>，输入是<b>角加速度</b>，离散双积分模型：</p>
+<pre>A = [[1, DT], [0, 1]]      <span class="c">// DT = 0.01 s</span>
+B = [[0], [DT]]            <span class="c">// 输入 = 角加速度</span>
+约束：u ∈ [−max_yaw_acc, +max_yaw_acc]
+代价：Q 惩罚跟踪误差，R 惩罚加速度（省力）
+求解：TinyMPC，HORIZON = 100 步（前后各 0.5 s）</pre>
+      <p>参考轨迹由 <code class="inl">get_trajectory()</code> 生成：把目标从 −0.5 s 到 +0.5 s 逐 10 ms 预测一遍，
+      每步取"最近装甲板的方位角 + 弹道 pitch"，差分得到参考角速度。</p>
+      <p>求解后取 <code class="inl">HALF_HORIZON</code>（第 50 步 = 现在）的输出，
+      得到 <code class="inl">yaw, yaw_vel, yaw_acc</code>（pitch 同理），一起下发给电控做前馈。</p>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <ul>
+        <li><b>约束 u = 角加速度，对应真实物理上限</b>：
+        α<sub>max</sub> = 电机最大扭矩 / 云台转动惯量。你不可能要求云台产生超过它的加速度，
+        MPC 的价值就是"在能力边界内找最优轨迹"。</li>
+        <li><b>提前减速</b>：装甲板在 0.1 s 后就要切换，MPC 会在还剩一段时间时就开始减速过渡，
+        而不是撞到目标点才急刹。这消除了传统的"超调—回摆"。</li>
+        <li><b>前后各 0.5 s 的窗口</b>：包含"过去"是为了让轨迹与当前实际位置连续
+        （不跳变），包含"未来"是为了提前规划。取中点输出 = 当前时刻的最优动作。</li>
+        <li><b>发送速度与加速度（前馈）</b>：电控拿到"我现在该以多大角速度、多大加速度转"，
+        比只给目标角度的 PID 响应快得多——物理上等于直接把所需力矩算好交给电机。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="panel warn">
+    <span class="badge">两条路线的取舍</span>
+    <p><b>Aimer</b>：简单、确定、易调，但装甲板切换瞬间会"跳"，高速时容易甩。
+    <b>Planner</b>：轨迹连续平滑、跟随误差小（readme 实测稳态 &lt; 0.01 rad），
+    但需要准确的 α<sub>max</sub> 与 Q/R 整定。25 赛季国赛步兵用的是 Planner。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="s7">
+  <h2><span class="num">7</span>开火：什么时候扣扳机</h2>
+  <p class="lead">打不中就别打——浪费弹丸还会暴露位置。<span class="fileref">shooter.cpp</span> 只有 30 行。</p>
+
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">实现（三个条件同时满足才开火）</span>
+<pre><span class="c">// 1) 目标没在跳变：与上一帧指令差 &lt; 2×容差</span>
+|last_cmd.yaw − cmd.yaw| <span class="c">&lt;</span> tolerance*2
+<span class="c">// 2) 云台已经追上「上一帧」的指令</span>
+|gimbal_pos.yaw − last_cmd.yaw| <span class="c">&lt;</span> tolerance
+<span class="c">// 3) 瞄准点有效</span>
+aimer.debug_aim_point.valid
+<span class="c">// 容差按距离切换：远 → 2°，近 → 3°</span></pre>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用</span>
+      <ul>
+        <li><b>为什么用"上一帧指令"而不是当前指令</b>：当前指令含着延迟补偿，云台还没来得及追上；
+        拿它比会永远判"没对准"，一枪不放。用上一帧才是"我上一条命令是否已执行到位"。</li>
+        <li><b>为什么远距离容差更小</b>：角度误差 δ 在距离 D 处变成 D·δ 的横向偏差。
+        同一角度下远目标更容易脱靶，所以远距离要求更严。</li>
+        <li><b>条件 1 的物理意义</b>：瞄准点在两块板间跳变时，中间那一帧的 yaw 是"过渡值"，
+        那一刻开火必然打在两板之间的空隙。</li>
+        <li><b>Planner 的开火判据</b>不同：它直接查"再过 20 ms，规划轨迹与射击轨迹的偏差
+        是否小于 <code class="inl">fire_thresh</code>"，本质是"预测未来是否会重合"，
+        比"当前是否对准"更严格、更省弹。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="s8">
+  <h2><span class="num">8</span>通信：8 个字节怎么装下整个世界</h2>
+  <p class="lead">CAN 2.0 一帧最多 8 字节。这是硬约束，所有设计都为它服务。</p>
+
+  <div class="dual">
+    <div class="panel impl">
+      <span class="badge">下发（can_id = 0xff）</span>
+<pre>data[0] = control ? 1 : 0        <span class="c">// 是否接管云台</span>
+data[1] = shoot   ? 1 : 0        <span class="c">// 是否开火</span>
+data[2..3] = (int16)(yaw   * 1e4) >> 8, 低字节   <span class="c">// 大端</span>
+data[4..5] = (int16)(pitch * 1e4)
+data[6..7] = (int16)(horizon_distance * 1e4)     <span class="c">// 无人机专用</span></pre>
+      <p><b>上报</b>：<code class="inl">0x100</code> 四元数 w,x,y,z（÷1e4）；
+      <code class="inl">0x101</code> 弹速（÷1e2）+ 模式 + 射击模式 + ft 角度。</p>
+    </div>
+    <div class="panel phys">
+      <span class="badge">物理作用（为什么是 1e4）</span>
+      <ul>
+        <li><b>定点数</b>：int16 范围 ±32767，除以 1e4 得 ±3.27 rad（±187°），
+        刚够覆盖云台行程；分辨率 1e-4 rad ≈ 0.0057°，远小于机械误差。</li>
+        <li><b>大端序</b>：高位在前，与 STM32 解析习惯一致，避免通信两端字节序打架。</li>
+        <li><b>四元数也要归一化</b>：÷1e4 后精度约 1e-4，落地后必须先 <code class="inl">normalized()</code>
+        再用，否则旋转矩阵不正交。</li>
+        <li><b>弹速用 ÷1e2</b>：因为只需 0.01 m/s 精度，省下的位宽没用。</li>
+        <li><b>CAN 而不是串口（旧方案）</b>：CAN 有仲裁与 CRC，抗干扰强、延迟确定；
+        新方案改用 USB 虚拟串口，带宽更高（<span class="fileref">io/gimbal/</span>）。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="s9">
+  <h2><span class="num">9</span>时间账本：那 15 ms 花在哪</h2>
+  <p class="lead">readme 4.4 节点名了四类延迟。理解它们，你才知道调参时"该给谁加时间"。</p>
+
+  <table>
+    <thead><tr><th>环节</th><th>典型量级</th><th>物理来源</th><th>能否直接测量</th></tr></thead>
+    <tbody>
+      <tr><td>图像传输</td><td>3–5 ms</td><td>传感器读出 + USB 传输完成的时间</td><td>可（时间戳对比）</td></tr>
+      <tr><td>图像处理</td><td>5–8 ms</td><td>YOLO 推理 + 后处理</td><td><b>可</b>（代码里直接计）</td></tr>
+      <tr><td>下位机通信</td><td>&lt; 1 ms</td><td>CAN/串口传输</td><td>难</td></tr>
+      <tr><td>下位机控制</td><td>5–10 ms</td><td>电机响应、闭环调节到位的物理时间</td><td>难</td></tr>
+      <tr><td>开火延迟</td><td>~100 ms</td><td>摩擦轮从指令到转速恢复、弹丸出膛</td><td>慢动作视频</td></tr>
+    </tbody>
+  </table>
+
+  <div class="panel warn">
+    <span class="badge">实现约定</span>
+    <p>代码把除"图像处理"外的总和打包成一个调试参数（yaml 里的
+    <code class="inl">high_speed_delay_time</code> / <code class="inl">low_speed_delay_time</code>），
+    经验值约 <b>15 ms</b>，靠在场上打靶微调。<br>
+    <b>开火延迟不需要加到瞄准提前量里</b>——因为射击轨迹上任意时刻开火都会命中
+    （前提是延迟稳定），只需在开火判据里查"t<sub>fire</sub> 之后是否仍然重合"。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="s10">
+  <h2><span class="num">10</span>参数速查：每个数字的物理含义</h2>
+  <p class="lead">来自 <span class="fileref">configs/standard3.yaml</span>，调参时按这张表找"我改的是哪条物理规律"。</p>
+
+  <table>
+    <thead><tr><th>参数</th><th>值</th><th>物理含义</th><th>改大/改小的后果</th></tr></thead>
+    <tbody>
+      <tr><td><code>enemy_color</code></td><td>red</td><td>要打击的敌方颜色</td><td>错 = 打自己人</td></tr>
+      <tr><td><code>min_confidence</code></td><td>0.8</td><td>识别置信度门槛</td><td>↑更少误检但易漏检</td></tr>
+      <tr><td><code>threshold</code></td><td>150</td><td>传统识别二值化阈值（亮度）</td><td>↑抗过曝，↓抗逆光</td></tr>
+      <tr><td><code>min_detect_count</code></td><td>5</td><td>确认目标所需连续帧数</td><td>↑更稳，↑首次响应延迟</td></tr>
+      <tr><td><code>max_temp_lost_count</code></td><td>15</td><td>允许连续丢帧数（≈150 ms 遮挡）</td><td>↑能扛更久遮挡，↑误跟风险</td></tr>
+      <tr><td><code>yaw_offset</code></td><td>2°</td><td>机械/标定残余的方位偏差</td><td>直接平移落点</td></tr>
+      <tr><td><code>pitch_offset</code></td><td>6.5°</td><td>弹道系统偏差（初速标称误差）</td><td>直接影响高低</td></tr>
+      <tr><td><code>comming_angle</code></td><td>55°</td><td>判"迎面转来"的角窗</td><td>↑更早开打但易打空</td></tr>
+      <tr><td><code>leaving_angle</code></td><td>20°</td><td>判"即将转走"的角窗</td><td>↑更晚放弃，↑打空概率</td></tr>
+      <tr><td><code>decision_speed</code></td><td>7 rad/s</td><td>高速/低速分档的角速度阈值</td><td>决定用哪套延迟参数</td></tr>
+      <tr><td><code>first/second_tolerance</code></td><td>3° / 2°</td><td>近/远距离开火角度容差</td><td>↑命中率降、↑输出效率升</td></tr>
+      <tr><td><code>judge_distance</code></td><td>2 m</td><td>远近判据距离</td><td>切换用哪档容差</td></tr>
+      <tr><td><code>max_yaw_acc</code></td><td>50 rad/s²</td><td><b>云台 yaw 最大角加速度</b>（电机扭矩/惯量）</td><td>估小了跟随不足，估大了轨迹不可执行</td></tr>
+      <tr><td><code>max_pitch_acc</code></td><td>100</td><td>pitch 最大角加速度</td><td>同上</td></tr>
+      <tr><td><code>Q_yaw / R_yaw</code></td><td>9e6 / 1</td><td>MPC 权重：跟踪精度 vs 省力</td><td>Q↑更贴轨迹、更抖；R↑更平滑、更滞后</td></tr>
+      <tr><td><code>fire_thresh</code></td><td>0.0035</td><td>Planner 开火的角度偏差阈值（rad）</td><td>↑更爱开火</td></tr>
+    </tbody>
+  </table>
+
+  <div class="panel warn">
+    <span class="badge">调参铁律</span>
+    <p><b>先标定 → 再识别 → 再跟踪 → 最后决策/开火</b>。
+    标定不准，后面所有参数都是在"补偿错误"，越调越玄。</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="s11">
+  <h2><span class="num">11</span>读代码时容易踩的 8 个坑</h2>
+  <table>
+    <thead><tr><th>#</th><th>坑</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>角度单位混用</td><td>yaml 里是<b>度</b>，代码统一 <code>/57.3</code> 转弧度；发送时 <code>×1e4</code> 定点。</td></tr>
+      <tr><td>2</td><td>四个坐标系</td><td>camera → gimbal → imubody → world。看 <code>Solver</code> 的四个 <code>R_*</code> 成员，别混。</td></tr>
+      <tr><td>3</td><td>EKF 索引</td><td><code>x[6]</code>=角度、<code>x[7]</code>=<b>角速度</b>、<code>x[8]</code>=半径。<b>7 才是 ω</b>。</td></tr>
+      <tr><td>4</td><td>解算藏在 tracker 里</td><td><code>tracker.track()</code> 内部调用 <code>solver.solve()</code>，主循环里没有显式的 solve。</td></tr>
+      <tr><td>5</td><td>图像时间戳不是"现在"</td><td>它比 <code>now()</code> 早好几毫秒，所有预测都要从 t 出发。</td></tr>
+      <tr><td>6</td><td>world 系随云台动就完了</td><td>必须用 IMU 绝对姿态转过去；用相对角会把目标算成"在飞"。</td></tr>
+      <tr><td>7</td><td>装甲板不对称</td><td>4 块板的安装半径/高度不同，所以 EKF 里有 <code>l</code>、<code>h</code> 两维。</td></tr>
+      <tr><td>8</td><td>疑似遗留索引</td><td><span class="fileref">aimer.cpp → choose_aim_point()</span> 里
+      <code>abs(target.ekf_x()[8]) &lt;= 2</code> 用的是<b>半径</b>（恒约 0.2），
+      按上下文更像想写 <code>[7]</code>（角速度）。若真如此，该 if 恒成立，
+      小陀螺分支实际走不到。<b>读到这里请自己核对</b>，这是很好的"读代码练习点"。</td></tr>
+    </tbody>
+  </table>
+
+  <h3>建议的自检方法</h3>
+  <ul>
+    <li>跑 <code class="inl">./build/auto_aim_test configs/demo.yaml assets/demo/demo</code>，看绿点（预测装甲板）是否贴合画面；
+    不贴合 = 标定或时间对齐有问题。</li>
+    <li>把 <code class="inl">data["vyaw"]</code>、<code class="inl">data["aim_yaw"]</code> 打到 PlotJuggler，观察小陀螺时 ω 是否稳定在常数。</li>
+    <li>单测任意环节：<span class="fileref">tests/</span> 下每个模块都有独立程序，改一处就跑一个。</li>
+  </ul>
+</section>
+
+<footer>
+  sp_vision_25 · 原理详解 · 基于仓库当前代码整理（含源文件定位）
+</footer>
+
+</main>
+</div>
+
+<script>
+// 目录高亮
+const links = [...document.querySelectorAll('nav.toc a')];
+const secs = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+const obs = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      links.forEach(l => l.classList.toggle('active', l.getAttribute('href') === '#' + e.target.id));
+    }
+  });
+}, { rootMargin: '-10% 0px -78% 0px' });
+secs.forEach(s => obs.observe(s));
+</script>
+</body>
+</html>
