@@ -12,7 +12,9 @@ find_package(Eigen3 REQUIRED)
 find_package(spdlog REQUIRED)
 find_package(yaml-cpp REQUIRED)
 find_package(nlohmann_json REQUIRED)
-set(OpenVINO_DIR "/opt/intel/openvino_2024.6.0/runtime/cmake/")
+# 使用新 ABI (_GLIBCXX_USE_CXX11_ABI=1) 的 OpenVINO，与系统 OpenCV/yaml-cpp/fmt/spdlog 保持一致
+# 旧路径 /opt/intel/openvino_2024.6.0 为旧 ABI，会与系统库 std::string ABI 冲突
+set(OpenVINO_DIR "$ENV{HOME}/.local/opt/l_openvino_toolkit_ubuntu24_2024.6.0.17404.4c0f47d2335_x86_64/runtime/cmake")
 find_package(OpenVINO REQUIRED)
 
 include_directories(${EIGEN3_INCLUDE_DIR})

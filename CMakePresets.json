@@ -1,0 +1,32 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "local",
+      "displayName": "Local GCC / OpenVINO Ubuntu 24 (New ABI)",
+      "description": "系统 GCC 13 + 新 ABI(_GLIBCXX_USE_CXX11_ABI=1) 的 OpenVINO，与系统 OpenCV/yaml-cpp/fmt/spdlog 保持一致",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "/usr/bin/gcc",
+        "CMAKE_CXX_COMPILER": "/usr/bin/g++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "OpenVINO_DIR": "$env{HOME}/.local/opt/l_openvino_toolkit_ubuntu24_2024.6.0.17404.4c0f47d2335_x86_64/runtime/cmake"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "local",
+      "displayName": "Build (all, Release)",
+      "configurePreset": "local",
+      "jobs": 16
+    }
+  ]
+}
