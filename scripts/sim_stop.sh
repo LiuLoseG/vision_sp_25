@@ -34,7 +34,7 @@ stop_one() {
   rm -f "$file"
 }
 
-stop_one 客户端 "$CLIENT_PIDFILE" "$ROOT/build/standard_sim"
+stop_one 客户端 "$CLIENT_PIDFILE" "$ROOT/build/(standard_sim|auto_aim_debug_mpc_sim)"
 stop_one 仿真器 "$SIM_PIDFILE" "rm_aim_sim/.tools/godot"
 
 # 客户端退出时会尽力发一帧停控指令，稍等一下再删目录

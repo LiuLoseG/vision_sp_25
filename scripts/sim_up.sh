@@ -3,8 +3,9 @@
 # 两个进程都用 setsid+nohup 脱离终端运行：VS Code 崩溃/关终端都不会连带退出。
 #
 # 用法：
-#   ./scripts/sim_up.sh                 # 仿真器（自瞄开关=开）+ 客户端
+#   ./scripts/sim_up.sh                 # 仿真器（自瞄开关=开）+ 客户端(standard_sim)
 #   ./scripts/sim_up.sh --button        # 仿真器启动时自瞄“关”，由画面复选框控制
+#   ./scripts/sim_up.sh --mpc           # 客户端换成 MPC 版本 auto_aim_debug_mpc_sim
 #   ./scripts/sim_up.sh --config=res://configs/translate.cfg
 #   ./scripts/sim_up.sh log             # tail 客户端日志
 #   ./scripts/sim_stop.sh               # 停止仿真器 + 客户端
@@ -30,19 +31,35 @@ fi
 alive() { [[ -f "$1" ]] && kill -0 "$(cat "$1" 2>/dev/null)" 2>/dev/null; }
 
 REMOTE=1
+MPC=0
 ARGS=()
 for arg in "$@"; do
   case "$arg" in
     --button)  REMOTE=0 ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --mpc)     MPC=1 ;;
+    -h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)         ARGS+=("$arg") ;;
   esac
 done
+
+# 客户端命令：默认 standard_sim（Aimer+Shooter），--mpc 时用 MPC 规划器版本
+if [[ $MPC -eq 1 ]]; then
+  CLIENT_BIN="$ROOT/build/auto_aim_debug_mpc_sim"
+  CLIENT_ARGS=("$ROOT/configs/sim.yaml")
+else
+  CLIENT_BIN="$BIN"
+  CLIENT_ARGS=()
+fi
 
 # ---------- 0) 前置检查 ----------
 [[ -x "$BIN" ]] || {
   printf '[sim_up] 找不到 %s，先编译：\n  cmake --build %s/build --target standard_sim -j8\n' \
     "$BIN" "$ROOT" >&2
+  exit 1
+}
+[[ -x "$CLIENT_BIN" ]] || {
+  printf '[sim_up] 找不到客户端 %s，先编译：\n  cmake --build %s/build --target %s -j8\n' \
+    "$CLIENT_BIN" "$ROOT" "$(basename "$CLIENT_BIN")" >&2
   exit 1
 }
 [[ -x "$SIM_DIR/run.sh" ]] || {
@@ -76,13 +93,14 @@ fi
 # ---------- 2) 客户端 ----------
 if alive "$CLIENT_PIDFILE"; then
   printf '[sim_up] 客户端已在运行（pid %s），跳过\n' "$(cat "$CLIENT_PIDFILE")"
-elif pgrep -f "$BIN" > /dev/null; then
+elif pgrep -f "$ROOT/build/(standard_sim|auto_aim_debug_mpc_sim)" > /dev/null; then
   printf '[sim_up] 已有客户端在运行（pgrep 命中），跳过启动；需要重开请先 ./scripts/sim_stop.sh\n'
 else
   setsid nohup bash -c 'echo $$ > "$0"; exec "$@"' "$CLIENT_PIDFILE" \
-    "$ROOT/scripts/sim_client.sh" 0 > "$CLIENT_LOG" 2>&1 < /dev/null &
+    "$CLIENT_BIN" ${CLIENT_ARGS[@]+"${CLIENT_ARGS[@]}"} > "$CLIENT_LOG" 2>&1 < /dev/null &
   sleep 3
-  printf '[sim_up] 客户端已启动（pid %s）\n' "$(cat "$CLIENT_PIDFILE" 2>/dev/null || echo '?')"
+  printf '[sim_up] 客户端已启动（%s，pid %s）\n' "$(basename "$CLIENT_BIN")" \
+    "$(cat "$CLIENT_PIDFILE" 2>/dev/null || echo '?')"
 fi
 
 # ---------- 3) 状态与提示 ----------

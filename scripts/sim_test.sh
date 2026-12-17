@@ -48,6 +48,12 @@ fi
 export OPENCV_UI_BACKEND="${OPENCV_UI_BACKEND:-QT5}"
 export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-}"
 
+# 从 VS Code(snap) 终端启动时剔除 snap 注入的软件渲染变量（否则 Godot 走 llvmpipe
+# 只有 ~10fps，帧间隔 0.1s+ 会让 Tracker 反复失真；见 scripts/run_sim.sh 注释）
+if [[ "${LIBGL_DRIVERS_PATH:-}" == /snap/* ]]; then
+  unset LIBGL_DRIVERS_PATH LIBGL_ALWAYS_SOFTWARE
+fi
+
 SIM_PID=""
 cleanup() {
   # 只结束本脚本自己启动的那一个进程（run.sh exec 成 godot，PID 不变）。

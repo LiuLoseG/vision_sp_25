@@ -34,6 +34,15 @@ fi
 export OPENCV_UI_BACKEND="${OPENCV_UI_BACKEND:-QT5}"
 export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-}"
 
+# 从 VS Code(snap) 集成终端启动时，环境里带有 snap 注入的
+#   LIBGL_DRIVERS_PATH=/snap/code/.../dri  +  LIBGL_ALWAYS_SOFTWARE=1
+# 会让系统 Mesa 退回 llvmpipe 软件渲染：1440x1080 只有 ~10fps，帧间隔 0.1s+
+# 触发 Tracker 的 dt>0.1s 重置 → 复合靶（平动+转动）直接失锁不发射。
+# 去掉这两个变量即恢复 Intel Iris Xe 硬件 OpenGL（实测 ~42fps）。
+if [[ "${LIBGL_DRIVERS_PATH:-}" == /snap/* ]]; then
+  unset LIBGL_DRIVERS_PATH LIBGL_ALWAYS_SOFTWARE
+fi
+
 # 关键：不禁用 vsync 时，窗口失焦/被遮挡会让 Godot 掉到 1Hz，
 # 状态发布和 sim_time 都远慢于实时，闭环测试结果无意义。
 # --remote：启动即勾选「本机自瞄控制」（画面左侧云台面板的复选框）；

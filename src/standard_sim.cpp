@@ -21,6 +21,7 @@
 
 #include "io/command.hpp"
 #include "io/sim/sim_client.hpp"
+#include "io/sim/sim_time_mapper.hpp"
 #include "tasks/auto_aim/aimer.hpp"
 #include "tasks/auto_aim/detector.hpp"
 #include "tasks/auto_aim/shooter.hpp"
@@ -45,34 +46,8 @@ const std::string keys =
 
 namespace
 {
-// 把仿真的 sim_time 映射到 steady_clock 时间点：Tracker/Aimer 内部以 time_point
-// 表示绝对时间，而仿真时间不是墙钟时间，需要一个单调、平滑、可复现的换算。
-//
-// 关键：映射必须严格线性 t = anchor_wall + (sim - anchor_sim)。
-// 不做任何向墙钟靠拢的修正 —— 否则仿真落后于墙钟时会反复重锚，
-// 造成 Tracker 看到 0.5s 的 dt 跳变并误判目标丢失。
-class SimTimeMapper
-{
-public:
-  void update(double latest_sim_time)
-  {
-    if (init_) return;
-    init_ = true;
-    anchor_wall_ = Clock::now();
-    anchor_sim_ = latest_sim_time;
-  }
-
-  Clock::time_point to_point(double sim_time) const
-  {
-    const double offset = sim_time - anchor_sim_;
-    return anchor_wall_ + std::chrono::microseconds(static_cast<int64_t>(offset * 1e6));
-  }
-
-private:
-  bool init_ = false;
-  Clock::time_point anchor_wall_;
-  double anchor_sim_ = 0.0;
-};
+// sim_time -> steady_clock 的线性映射（实现见 io/sim/sim_time_mapper.hpp）
+using io::SimTimeMapper;
 
 std::vector<double> numbers(const nlohmann::json & node, const char * key, std::size_t expected)
 {
