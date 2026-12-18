@@ -8,6 +8,7 @@ add_subdirectory(serial)
 add_library(io STATIC 
     hikrobot/hikrobot.cpp    
     mindvision/mindvision.cpp  
+    irayple/irayple.cpp
     usbcamera/usbcamera.cpp  
     camera.cpp
     cboard.cpp
@@ -35,6 +36,29 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
 else()
   message(FATAL_ERROR "Unsupported architecture: ${CMAKE_HOST_SYSTEM_PROCESSOR}!")
 endif()
+
+# irayple（大华华睿 iRAYPLE MVSDK，GigE 面阵相机如 A3138CG000）
+target_include_directories(io PUBLIC irayple/include)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64")
+  set(IRAYPLE_LIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/irayple/lib/amd64)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
+  set(IRAYPLE_LIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/irayple/lib/arm64)
+else()
+  message(FATAL_ERROR "Unsupported architecture: ${CMAKE_HOST_SYSTEM_PROCESSOR}!")
+endif()
+set(IRAYPLE_SDK_LIB ${IRAYPLE_LIB_DIR}/libIRAYPLE_MVSDK.so)
+if(NOT EXISTS ${IRAYPLE_SDK_LIB})
+  message(FATAL_ERROR "iRAYPLE SDK library not found: ${IRAYPLE_SDK_LIB}. See io/irayple/README.md for how to vendor the MVviewer Linux SDK libs.")
+endif()
+# 注意：iRAYPLE 的库没有 SONAME，且与 MindVision 的 libMVSDK.so 同名。CMake 会把完整路径
+# 改写成 -lMVSDK，那样会链到 MindVision 的同名库。这里链接独立的别名
+# libIRAYPLE_MVSDK.so -> libMVSDK.so.2.7.0.1.422704（DT_NEEDED 即 libIRAYPLE_MVSDK.so），
+# 两个库可以在同一个进程里共存、互不覆盖。
+target_link_directories(io PUBLIC ${IRAYPLE_LIB_DIR})
+target_link_libraries(io ${IRAYPLE_SDK_LIB})
+# iRAYPLE SDK 的二级依赖（GenICam 等）与它放在同一目录：默认的 DT_RUNPATH 只对直接
+# 依赖生效，必须用旧式 DT_RPATH（可传递）才能让可执行文件自动找到这些库。
+target_link_options(io INTERFACE "-Wl,--disable-new-dtags")
 
 target_link_libraries(io MvCameraControl MVSDK usb-1.0 yaml-cpp serial)
 

@@ -1,0 +1,73 @@
+# iRAYPLE A3138CG000 装甲板识别/检测配置
+# 运行（默认 YOLO 检测+识别）：./build/camera_detect_test configs/irayple_armor.yaml
+# 传统灯条+分类器：        ./build/camera_detect_test configs/irayple_armor.yaml -t=true
+# 检测蓝方装甲板时把 enemy_color 改为 "blue"（配合 lightbar_color_mask: true 只检测敌方色）
+
+enemy_color: "red"
+
+#####-----神经网络参数-----#####
+yolo_name: yolov5
+classify_model: assets/tiny_resnet.onnx
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+device: CPU
+min_confidence: 0.8
+use_traditional: true
+score_threshold: 0.5
+
+#####-----ROI-----#####
+roi:
+  x: 0
+  y: 0
+  width: 1280
+  height: 1024
+use_roi: false
+
+#####-----传统方法参数-----#####
+threshold: 150
+max_angle_error: 45 # degree
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 8
+min_armor_ratio: 1
+max_armor_ratio: 5
+max_side_ratio: 1.5
+max_rectangular_error: 25 # degree
+# 实车灯条过曝/光晕明显：用灰度二值化（不要 max 通道，否则红/蓝光晕会并成一块导致长宽比不够）
+lightbar_use_max_channel: false
+# 颜色掩码：只保留目标颜色通道的亮像素（红方 R>threshold 且 R-B>color_diff），
+# 可排除白色数字、白袋子等干扰；本相机红灯条 R≈255/B≈60 没有过曝白芯，keep_white 关闭
+lightbar_color_mask: true
+lightbar_color_diff: 40
+lightbar_color_mask_keep_white: false
+lightbar_strict_color: false
+# 若确定图案分类器（assets/tiny_resnet.onnx）对当前装甲板置信度不足、只要求检测框，
+# 可改为 true（编号统一按 three/small 显示）
+relax_type_check: false
+
+#####-----tracker参数（检测测试不用）-----#####
+min_detect_count: 5
+max_temp_lost_count: 15
+outpost_max_temp_lost_count: 75
+
+#####-----观测模型参数（检测测试不用）-----#####
+observation: uvl
+uvl:
+  sigma_px_by_length: 0.1
+  sigma_length_by_length: 0.3
+  sigma_angle: 0.2
+  match_w_center: 5.0
+  match_w_angle: 10.0
+  match_w_side_length: 1.0
+  match_gate: 300.0
+  match_gate_not_init: 1000.0
+
+#####-----iRAYPLE A3138CG000 相机-----#####
+camera_name: "irayple"
+# 8fps 帧周期 125ms：用长曝光+低增益大幅降噪（30ms/1dB 实测噪声 sigma≈5，
+# 8ms/8dB 约 14~21）；红灯仍保持纯红不糊白，颜色掩码可稳定提取
+exposure_ms: 30.0
+gain: 1.0
+serial: "DG00851DAK00052"
+frame_rate: 8.0

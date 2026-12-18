@@ -1,0 +1,5 @@
+camera_name: "irayple"
+exposure_ms: 50.0   # 低照度优先加长曝光：8fps 帧周期 125ms，最大可用约 120ms
+gain: 3.0           # Gain 越高噪点越明显（实测范围 1~32 dB），暗光环境尽量压到 1~3
+serial: "DG00851DAK00052"
+frame_rate: 8.0     # 100Mb 网卡上限约 8.65fps

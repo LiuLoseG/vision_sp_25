@@ -36,6 +36,8 @@ Detector::Detector(const std::string & config_path, bool debug)
     mask_color_ = (yaml["enemy_color"].as<std::string>() == "red") ? Color::red : Color::blue;
     if (yaml["lightbar_color_diff"])
       color_diff_ = yaml["lightbar_color_diff"].as<double>();
+    if (yaml["lightbar_color_mask_keep_white"])
+      color_mask_keep_white_ = yaml["lightbar_color_mask_keep_white"].as<bool>();
   }
   if (yaml["relax_type_check"]) relax_type_check_ = yaml["relax_type_check"].as<bool>();
 
@@ -72,13 +74,18 @@ std::list<Armor> Detector::detect(const cv::Mat & bgr_img, int frame_count)
     cv::threshold(target, bright, threshold_, 255, cv::THRESH_BINARY);
 
     if (color_diff_ > 0) {
-      cv::Mat diff, pure, white_src, white, keep;
+      cv::Mat diff, pure, keep;
       cv::subtract(target, other, diff);
       cv::threshold(diff, pure, color_diff_, 255, cv::THRESH_BINARY);
-      // 灯条中心过曝区域（两色通道都很高）也算灯条本体
-      cv::min(ch[0], ch[2], white_src);
-      cv::threshold(white_src, white, 200, 255, cv::THRESH_BINARY);
-      cv::bitwise_or(pure, white, keep);
+      if (color_mask_keep_white_) {
+        // 灯条中心过曝区域（两色通道都很高）也算灯条本体
+        cv::Mat white_src, white;
+        cv::min(ch[0], ch[2], white_src);
+        cv::threshold(white_src, white, 200, 255, cv::THRESH_BINARY);
+        cv::bitwise_or(pure, white, keep);
+      } else {
+        keep = pure;
+      }
       cv::bitwise_and(bright, keep, binary_img);
     } else {
       binary_img = bright;

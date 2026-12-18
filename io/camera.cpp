@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "hikrobot/hikrobot.hpp"
+#include "irayple/irayple.hpp"
 #include "mindvision/mindvision.hpp"
 #include "tools/yaml.hpp"
 
@@ -24,6 +25,18 @@ Camera::Camera(const std::string & config_path)
     auto gain = tools::read<double>(yaml, "gain");
     auto vid_pid = tools::read<std::string>(yaml, "vid_pid");
     camera_ = std::make_unique<HikRobot>(exposure_ms, gain, vid_pid);
+  }
+
+  else if (camera_name == "irayple") {
+    // iRAYPLE（大华华睿）GigE 相机，如 A3138CG000。
+    // gain / serial / frame_rate 均可选：serial 用于多台相机时按序列号选机，
+    // frame_rate<=0 表示不改相机当前帧率设置。
+    const double gain = yaml["gain"] ? yaml["gain"].as<double>() : 0.0;
+    const double frame_rate = yaml["frame_rate"] ? yaml["frame_rate"].as<double>() : 0.0;
+    const std::string serial = yaml["serial"] && yaml["serial"].IsScalar()
+                                 ? yaml["serial"].as<std::string>()
+                                 : "";
+    camera_ = std::make_unique<Irayple>(exposure_ms, gain, serial, frame_rate);
   }
 
   else {

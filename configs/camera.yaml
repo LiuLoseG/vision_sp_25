@@ -7,3 +7,10 @@ vid_pid: "f622:d13a"
 # exposure_ms: 3
 # gain: 10.0
 # vid_pid: "2bdf:0001"
+
+# iRAYPLE（大华华睿）GigE 相机，如 A3138CG000（见 io/irayple/README.md）
+# camera_name: "irayple"
+# exposure_ms: 2.5
+# gain: 16.9          # 可选，模拟增益(dB)，默认 0；A3138CG000 实测范围 [1, 32]
+# serial: ""          # 可选：按序列号/自定义名选机；留空取第一台
+# frame_rate: 85.0    # 可选：限制帧率 (Hz)；不填用相机当前设置；100Mb 网卡建议 8~9

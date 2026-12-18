@@ -47,6 +47,8 @@ private:
   bool color_mask_ = false;
   Color mask_color_ = Color::blue;
   double color_diff_ = 50;
+  // 颜色掩码下是否把“B/R 都过曝发白”的像素也算灯条（仿真/强光需要；实车若白色物体误检可关掉）
+  bool color_mask_keep_white_ = true;
   // 放宽“图案与大小必须匹配”的校验：步兵也可使用 1~5 任意编号，
   // 并且分类器在仿真/新场地上的置信度不可靠。默认关闭。
   bool relax_type_check_ = false;
