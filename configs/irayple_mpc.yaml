@@ -1,0 +1,148 @@
+# iRAYPLE A3138CG000 + MPC 自瞄配置
+# 运行：
+#   ./build/standard_mpc configs/irayple_mpc.yaml
+#   ./build/auto_aim_debug_mpc configs/irayple_mpc.yaml
+#
+# 使用前必看：
+# 1. enemy_color 按打红方/蓝方修改（"red" / "blue"）。
+# 2. camera_matrix / distort_coeffs（相机内参）与 R_camera2gimbal / t_camera2gimbal
+#    （相机->云台手眼外参）目前只是占位初值，不能直接用于实车射击！
+#    必须先用 calibration/calibrate_camera（内参）和 calibration/calibrate_handeye（外参）
+#    对这台 irayple 相机重新标定后替换，不要照抄 hikrobot 或其它车的标定结果。
+# 3. com_port 按车上云台串口修改；yaw_offset / pitch_offset 等上实车后再调。
+
+enemy_color: "red"
+
+#####-----神经网络参数-----#####
+yolo_name: yolov5
+classify_model: assets/tiny_resnet.onnx
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+device: CPU
+min_confidence: 0.8
+use_traditional: true
+score_threshold: 0.5
+
+#####-----ROI-----#####
+roi:
+  x: 0
+  y: 0
+  width: 1280
+  height: 1024
+use_roi: false
+
+#####-----传统方法参数-----#####
+threshold: 150
+max_angle_error: 45 # degree
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 8
+min_armor_ratio: 1
+max_armor_ratio: 5
+max_side_ratio: 1.5
+max_rectangular_error: 25 # degree
+# 实车灯条过曝/光晕明显：用灰度二值化（不要 max 通道，否则红/蓝光晕会并成一块导致长宽比不够）
+lightbar_use_max_channel: false
+# 颜色掩码：只保留目标颜色通道的亮像素（红方 R>threshold 且 R-B>color_diff），
+# 可排除白色数字、白袋子等干扰；本相机红灯条 R≈255/B≈60 没有过曝白芯，keep_white 关闭
+lightbar_color_mask: true
+lightbar_color_diff: 40
+lightbar_color_mask_keep_white: false
+lightbar_strict_color: false
+# 若确定图案分类器（assets/tiny_resnet.onnx）对当前装甲板置信度不足、只要求检测框，
+# 可改为 true（编号统一按 three/small 显示）
+relax_type_check: false
+
+#####-----iRAYPLE A3138CG000 相机-----#####
+camera_name: "irayple"
+# 高帧率优先：92fps 帧周期约 10.9ms，曝光需 ≤10.8ms；缩短曝光画面会变暗，可补光或提高 gain
+exposure_ms: 10.0
+gain: 3.0
+serial: "DG00851DAK00052"
+frame_rate: 92.0 # 千兆网口上限 92fps（实测约 86fps）；若丢包可降到 80
+
+#####-----tracker参数-----#####
+min_detect_count: 5
+max_temp_lost_count: 15
+outpost_max_temp_lost_count: 75
+
+#####-----观测模型参数-----#####
+# pnp = 旧链路（每帧 solvePnP 后对位姿滤波）；uvl = 图像灯条 UVL 观测（无 PnP）
+# 当前内参/外参还是占位值，UVL 初始化四点误差约 35px，会被 Tracker 的 8px 门限拒绝，
+# 表现为“识别到目标但不下发控制数据”。标定前先用 pnp，标定后再改回 uvl。
+observation: pnp
+uvl:
+  sigma_px_by_length: 0.1 # 灯条中心像素噪声 = 比例 * 灯条像素长度
+  sigma_length_by_length: 0.3 # 灯条长度噪声 = 比例 * 灯条像素长度
+  sigma_angle: 0.2 # 灯条倾角噪声 (rad)
+  match_w_center: 5.0
+  match_w_angle: 10.0
+  match_w_side_length: 1.0
+  match_gate: 300.0
+  match_gate_not_init: 1000.0
+
+#####-----aimer参数-----#####
+# MPC 规划器（standard_mpc / auto_aim_debug_mpc）会读取 yaw_offset / pitch_offset /
+# decision_speed / high_speed_delay_time / low_speed_delay_time；
+# comming_angle / leaving_angle 仅非 MPC 的 Aimer 使用。
+yaw_offset: 0 # degree，实车按弹着点微调（standard3 参考值 2）
+pitch_offset: 0 # degree，实车按弹着点微调（standard3 参考值 6.5）
+comming_angle: 55 # degree
+leaving_angle: 20 # degree
+decision_speed: 7 # rad/s
+high_speed_delay_time: 0.0 # s
+low_speed_delay_time: 0.0 # s
+
+#####-----shooter参数-----#####
+# standard_mpc 用 planner 的 fire_thresh 控制开火，本节供非 MPC 程序（standard 等）使用
+first_tolerance: 3 # 近距离射击容差，degree
+second_tolerance: 2 # 远距离射击容差，degree
+judge_distance: 2 # 距离判断阈值
+auto_fire: true # 是否由自瞄控制射击
+
+#####-----相机标定参数（占位值，必须重新标定）-----#####
+# IMU 芯片/下位机安装方向相对云台的旋转；安装轴对齐时为单位阵
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+# ⚠️ 占位内参：按 1280x1024 主点居中 + 6mm C-mount 镜头估算（fx≈f_px=f_mm/pixel_size），
+#    不是本相机的标定结果。请用 calibrate_camera 标定后替换 camera_matrix / distort_coeffs。
+camera_matrix: [1540.0, 0, 640.0, 0, 1540.0, 512.0, 0, 0, 1]
+distort_coeffs: [0.0, 0.0, 0.0, 0.0, 0.0]
+
+# ⚠️ 占位外参：相机光轴朝云台 +x（前）、相机 x 向右、y 向下的理想安装方向，平移置 0。
+#    请用 calibrate_handeye 标定后替换 R_camera2gimbal / t_camera2gimbal。
+R_camera2gimbal: [0, 0, 1, -1, 0, 0, 0, -1, 0]
+t_camera2gimbal: [0.0, 0.0, 0.0]
+
+#####-----gimbal参数-----#####
+# USB 虚拟串口使用 /dev/serial/by-id 稳定路径（当前 MC02 下位机为 STM32 VCP，
+# 对应 /dev/ttyACM1，避免与 CMSIS-DAP 的 /dev/ttyACM0 混淆）
+com_port: "/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_317836573233-if00"
+# 固定使用 mc02 协议（0x5A 帧头；mc02→pc cmd_id=0x01，pc→mc02 cmd_id=0x11）
+# USB 虚拟串口波特率通常不敏感；若为 USB-UART 请按实际波特率修改
+baudrate: 921600
+# 可选：把原始 mc02 串口收发数据转储到该目录（rx.bin / tx.bin）
+# 也可用环境变量覆盖：MC02_DUMP_DIR=/tmp/mc02 ./build/standard_mpc configs/irayple_mpc.yaml
+# mc02_dump_dir: "/tmp/mc02"
+
+#####-----planner（MPC）参数-----#####
+fire_thresh: 0.0035
+
+max_yaw_acc: 50
+Q_yaw: [9.0e+6, 0]
+R_yaw: [1]
+
+max_pitch_acc: 100
+Q_pitch: [9.0e+6, 0]
+R_pitch: [1]
+
+#####-----buff_detector参数-----#####
+# 仅 standard_mpc 启动时会构造打符模块，因此需要此键；不用打符也需保留（AUTO_AIM/IDLE 下不会运行）
+# auto_aim_debug_mpc 不构造打符模块，不需要本节
+model: "assets/yolo11_buff_int8.xml"
+
+#####-----buff_aimer参数-----#####
+# 仅 standard_mpc 需要
+fire_gap_time: 0.700 # s
+predict_time: 0.120 # s

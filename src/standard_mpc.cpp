@@ -70,6 +70,7 @@ int main(int argc, char * argv[])
   auto plan_thread = std::thread([&]() {
     auto t0 = std::chrono::steady_clock::now();
     uint16_t last_bullet_count = 0;
+    bool last_control = false;
 
     while (!quit) {
       if (!target_queue.empty() && mode == io::GimbalMode::AUTO_AIM) {
@@ -80,6 +81,17 @@ int main(int argc, char * argv[])
         gimbal.send(
           plan.control, plan.fire, plan.yaw, plan.yaw_vel, plan.yaw_acc, plan.pitch, plan.pitch_vel,
           plan.pitch_acc);
+
+        if (plan.control != last_control) {
+          if (plan.control) {
+            tools::logger()->info(
+              "[AutoAim] 目标已确认，下发云台目标数据: yaw={:.3f} pitch={:.3f} fire={}", plan.yaw,
+              plan.pitch, plan.fire ? 1 : 0);
+          } else {
+            tools::logger()->info("[AutoAim] 无有效目标，停止下发控制 (mode=0)");
+          }
+          last_control = plan.control;
+        }
 
         std::this_thread::sleep_for(10ms);
       } else

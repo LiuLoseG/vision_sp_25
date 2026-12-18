@@ -135,6 +135,15 @@ int main(int argc, char * argv[])
   double display_fps = 0.0;
   int frame_count = 0;
   int last_armor_count = -1;
+  // imshow 在软件渲染下开销随像素数增长：半尺寸显示（1280x1024 → 640x512）可省 ~15ms/帧
+  constexpr double kDisplayScale = 0.5;
+  cv::Mat display;
+
+  // 使用精简窗口（WINDOW_GUI_NORMAL）：去掉 OpenCV Qt 工具栏/状态栏，
+  // 避免高 DPI 下工具栏撑出 1200+ 宽的白色空白区与文字截断。
+  cv::namedWindow(
+    "armor detection", cv::WINDOW_NORMAL | cv::WINDOW_GUI_NORMAL | cv::WINDOW_KEEPRATIO);
+  cv::resizeWindow("armor detection", 640, 512);
 
   while (!exiter.exit()) {
     camera.read(img, timestamp);
@@ -159,8 +168,13 @@ int main(int argc, char * argv[])
       last_armor_count = 0;
     }
 
-    draw_detections(img, armors, display_fps, detect_ms, use_tradition);
-    cv::imshow("armor detection", img);
+    cv::resize(img, display, cv::Size(), kDisplayScale, kDisplayScale, cv::INTER_LINEAR);
+    auto display_armors = armors;
+    for (auto & armor : display_armors) {
+      for (auto & p : armor.points) p *= static_cast<float>(kDisplayScale);
+    }
+    draw_detections(display, display_armors, display_fps, detect_ms, use_tradition);
+    cv::imshow("armor detection", display);
     cv::setWindowTitle(
       "armor detection",
       fmt::format(
@@ -171,7 +185,9 @@ int main(int argc, char * argv[])
     if (key == 's') {
       const auto path = fmt::format(
         "/tmp/armor_detect_{:%Y%m%d_%H%M%S}.png", std::chrono::system_clock::now());
-      cv::imwrite(path, img);
+      cv::Mat annotated = img.clone();
+      draw_detections(annotated, armors, display_fps, detect_ms, use_tradition);
+      cv::imwrite(path, annotated);
       tools::logger()->info("截图已保存: {}", path);
     }
     ++frame_count;

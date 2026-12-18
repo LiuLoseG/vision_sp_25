@@ -52,8 +52,22 @@ YOLOV5::YOLOV5(const std::string & config_path, bool debug)
 
   // TODO: ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY)
   model = ppp.build();
-  compiled_model_ = core_.compile_model(
-    model, device_, ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY));
+  // 可用 yaml 的 num_threads 覆盖 OpenVINO CPU 推理线程数（未配置则用默认）
+  if (yaml["num_threads"] && yaml["num_threads"].as<int>() > 0) {
+    compiled_model_ = core_.compile_model(
+      model, device_, ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY),
+      ov::inference_num_threads(yaml["num_threads"].as<int>()));
+  } else {
+    compiled_model_ = core_.compile_model(
+      model, device_, ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY));
+  }
+  try {
+    tools::logger()->info(
+      "[YOLO] 推理线程数: {}", compiled_model_.get_property(ov::inference_num_threads));
+  } catch (const std::exception &) {
+  }
+  // 推理请求复用：每帧 create_infer_request() 会重复分配输入/输出缓冲
+  infer_request_ = compiled_model_.create_infer_request();
 }
 
 std::list<Armor> YOLOV5::detect(const cv::Mat & raw_img, int frame_count)
@@ -83,18 +97,21 @@ std::list<Armor> YOLOV5::detect(const cv::Mat & raw_img, int frame_count)
   auto w = static_cast<int>(bgr_img.cols * scale);
 
   // preproces
-  auto input = cv::Mat(640, 640, CV_8UC3, cv::Scalar(0, 0, 0));
   auto roi = cv::Rect(0, 0, w, h);
-  cv::resize(bgr_img, input(roi), {w, h});
-  ov::Tensor input_tensor(ov::element::u8, {1, 640, 640, 3}, input.data);
+  if (input_img_.empty() || input_w_ != w || input_h_ != h) {
+    input_img_ = cv::Mat(640, 640, CV_8UC3, cv::Scalar(0, 0, 0));
+    input_w_ = w;
+    input_h_ = h;
+  }
+  cv::resize(bgr_img, input_img_(roi), {w, h});
+  ov::Tensor input_tensor(ov::element::u8, {1, 640, 640, 3}, input_img_.data);
 
   // infer
-  auto infer_request = compiled_model_.create_infer_request();
-  infer_request.set_input_tensor(input_tensor);
-  infer_request.infer();
+  infer_request_.set_input_tensor(input_tensor);
+  infer_request_.infer();
 
   // postprocess
-  auto output_tensor = infer_request.get_output_tensor();
+  auto output_tensor = infer_request_.get_output_tensor();
   auto output_shape = output_tensor.get_shape();
   cv::Mat output(output_shape[1], output_shape[2], CV_32F, output_tensor.data());
 

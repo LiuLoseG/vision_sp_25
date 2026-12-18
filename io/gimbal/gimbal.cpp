@@ -1,6 +1,11 @@
 #include "gimbal.hpp"
 
-#include "tools/crc.hpp"
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <vector>
+
+#include "mc02_protocol.hpp"
 #include "tools/logger.hpp"
 #include "tools/math_tools.hpp"
 #include "tools/yaml.hpp"
@@ -14,10 +19,46 @@ Gimbal::Gimbal(const std::string & config_path)
 
   try {
     serial_.setPort(com_port);
+    if (yaml["baudrate"]) {
+      serial_.setBaudrate(static_cast<uint32_t>(yaml["baudrate"].as<double>()));
+    } else {
+      // USB 虚拟串口对波特率通常不敏感；若为 USB-UART 请在 yaml 中显式配置 baudrate
+      serial_.setBaudrate(921600);
+    }
+    auto timeout = serial::Timeout::simpleTimeout(5);
+    serial_.setTimeout(timeout);
     serial_.open();
   } catch (const std::exception & e) {
     tools::logger()->error("[Gimbal] Failed to open serial: {}", e.what());
     exit(1);
+  }
+
+  tools::logger()->info("[Gimbal] protocol: mc02, port: {}", com_port);
+
+  // 可选原始通讯数据转储：yaml mc02_dump_dir，环境变量 MC02_DUMP_DIR 优先级更高
+  std::string dump_dir;
+  if (yaml["mc02_dump_dir"]) dump_dir = yaml["mc02_dump_dir"].as<std::string>();
+  if (const char * env_dump = std::getenv("MC02_DUMP_DIR"); env_dump && env_dump[0] != '\0') {
+    dump_dir = env_dump;
+  }
+  if (!dump_dir.empty()) {
+    try {
+      std::filesystem::create_directories(dump_dir);
+      const auto rx_path = std::filesystem::path(dump_dir) / "rx.bin";
+      const auto tx_path = std::filesystem::path(dump_dir) / "tx.bin";
+      rx_dump_.open(rx_path, std::ios::binary | std::ios::trunc);
+      tx_dump_.open(tx_path, std::ios::binary | std::ios::trunc);
+      if (rx_dump_.is_open() && tx_dump_.is_open()) {
+        tools::logger()->info(
+          "[Gimbal] mc02 原始数据转储: rx={}, tx={}", rx_path.string(), tx_path.string());
+      } else {
+        tools::logger()->warn("[Gimbal] 无法打开 mc02 数据转储文件，转储已关闭");
+        rx_dump_.close();
+        tx_dump_.close();
+      }
+    } catch (const std::exception & e) {
+      tools::logger()->warn("[Gimbal] 创建 mc02 数据转储目录失败: {}", e.what());
+    }
   }
 
   thread_ = std::thread(&Gimbal::read_thread, this);
@@ -31,6 +72,14 @@ Gimbal::~Gimbal()
   quit_ = true;
   if (thread_.joinable()) thread_.join();
   serial_.close();
+  if (rx_dump_.is_open()) {
+    rx_dump_.flush();
+    rx_dump_.close();
+  }
+  if (tx_dump_.is_open()) {
+    tx_dump_.flush();
+    tx_dump_.close();
+  }
 }
 
 GimbalMode Gimbal::mode() const
@@ -77,124 +126,134 @@ Eigen::Quaterniond Gimbal::q(std::chrono::steady_clock::time_point t)
   }
 }
 
-void Gimbal::send(io::VisionToGimbal VisionToGimbal)
-{
-  tx_data_.mode = VisionToGimbal.mode;
-  tx_data_.yaw = VisionToGimbal.yaw;
-  tx_data_.yaw_vel = VisionToGimbal.yaw_vel;
-  tx_data_.yaw_acc = VisionToGimbal.yaw_acc;
-  tx_data_.pitch = VisionToGimbal.pitch;
-  tx_data_.pitch_vel = VisionToGimbal.pitch_vel;
-  tx_data_.pitch_acc = VisionToGimbal.pitch_acc;
-  tx_data_.crc16 = tools::get_crc16(
-    reinterpret_cast<uint8_t *>(&tx_data_), sizeof(tx_data_) - sizeof(tx_data_.crc16));
-
-  try {
-    serial_.write(reinterpret_cast<uint8_t *>(&tx_data_), sizeof(tx_data_));
-  } catch (const std::exception & e) {
-    tools::logger()->warn("[Gimbal] Failed to write serial: {}", e.what());
-  }
-}
-
 void Gimbal::send(
   bool control, bool fire, float yaw, float yaw_vel, float yaw_acc, float pitch, float pitch_vel,
   float pitch_acc)
 {
-  tx_data_.mode = control ? (fire ? 2 : 1) : 0;
-  tx_data_.yaw = yaw;
-  tx_data_.yaw_vel = yaw_vel;
-  tx_data_.yaw_acc = yaw_acc;
-  tx_data_.pitch = pitch;
-  tx_data_.pitch_vel = pitch_vel;
-  tx_data_.pitch_acc = pitch_acc;
-  tx_data_.crc16 = tools::get_crc16(
-    reinterpret_cast<uint8_t *>(&tx_data_), sizeof(tx_data_) - sizeof(tx_data_.crc16));
+  mc02::FromPcData data{};
+  data.mode = control ? (fire ? 2 : 1) : 0;
+  data.yaw = yaw;
+  data.yaw_vel = yaw_vel;
+  data.yaw_acc = yaw_acc;
+  data.pitch = pitch;
+  data.pitch_vel = pitch_vel;
+  data.pitch_acc = pitch_acc;
 
+  const auto frame = mc02::encode_from_pc(data);
+  std::lock_guard<std::mutex> lock(tx_mutex_);
   try {
-    serial_.write(reinterpret_cast<uint8_t *>(&tx_data_), sizeof(tx_data_));
+    const auto written =
+      serial_.write(reinterpret_cast<const uint8_t *>(&frame), sizeof(frame));
+    if (tx_dump_.is_open() && written > 0) {
+      tx_dump_.write(
+        reinterpret_cast<const char *>(&frame), static_cast<std::streamsize>(written));
+    }
   } catch (const std::exception & e) {
     tools::logger()->warn("[Gimbal] Failed to write serial: {}", e.what());
-  }
-}
-
-bool Gimbal::read(uint8_t * buffer, size_t size)
-{
-  try {
-    return serial_.read(buffer, size) == size;
-  } catch (const std::exception & e) {
-    // tools::logger()->warn("[Gimbal] Failed to read serial: {}", e.what());
-    return false;
   }
 }
 
 void Gimbal::read_thread()
 {
-  tools::logger()->info("[Gimbal] read_thread started.");
-  int error_count = 0;
+  tools::logger()->info("[Gimbal] mc02 read_thread started.");
+
+  std::vector<uint8_t> buffer;
+  buffer.reserve(256);
+  int timeout_count = 0;
 
   while (!quit_) {
-    if (error_count > 5000) {
-      error_count = 0;
-      tools::logger()->warn("[Gimbal] Too many errors, attempting to reconnect...");
+    if (timeout_count > 1000) {  // 5ms 超时下约 5s 无数据，尝试重连
+      timeout_count = 0;
+      tools::logger()->warn("[Gimbal] Too many timeouts, attempting to reconnect...");
       reconnect();
+      buffer.clear();
       continue;
     }
 
-    if (!read(reinterpret_cast<uint8_t *>(&rx_data_), sizeof(rx_data_.head))) {
-      error_count++;
+    uint8_t first = 0;
+    size_t n = 0;
+    try {
+      n = serial_.read(&first, 1);
+    } catch (const std::exception & e) {
+      tools::logger()->debug("[Gimbal] mc02 serial read failed: {}", e.what());
+      timeout_count++;
       continue;
     }
 
-    if (rx_data_.head[0] != 'S' || rx_data_.head[1] != 'P') continue;
-
-    auto t = std::chrono::steady_clock::now();
-
-    if (!read(
-          reinterpret_cast<uint8_t *>(&rx_data_) + sizeof(rx_data_.head),
-          sizeof(rx_data_) - sizeof(rx_data_.head))) {
-      error_count++;
+    if (n == 0) {
+      timeout_count++;
       continue;
     }
 
-    if (!tools::check_crc16(reinterpret_cast<uint8_t *>(&rx_data_), sizeof(rx_data_))) {
-      tools::logger()->debug("[Gimbal] CRC16 check failed.");
-      continue;
+    timeout_count = 0;
+    buffer.push_back(first);
+    if (rx_dump_.is_open()) {
+      rx_dump_.write(reinterpret_cast<const char *>(&first), 1);
     }
 
-    error_count = 0;
-    Eigen::Quaterniond q(rx_data_.q[0], rx_data_.q[1], rx_data_.q[2], rx_data_.q[3]);
-    queue_.push({q, t});
+    // 尽量一次性取走已经到达的字节，降低延迟与系统调用次数
+    try {
+      size_t avail = serial_.available();
+      while (avail > 0 && buffer.size() < 4096) {
+        const auto to_read = std::min<size_t>(avail, 256);
+        std::vector<uint8_t> chunk(to_read);
+        const auto m = serial_.read(chunk.data(), to_read);
+        if (m == 0) break;
+        if (rx_dump_.is_open()) {
+          rx_dump_.write(
+            reinterpret_cast<const char *>(chunk.data()), static_cast<std::streamsize>(m));
+        }
+        buffer.insert(buffer.end(), chunk.begin(), chunk.begin() + m);
+        avail = serial_.available();
+      }
+    } catch (const std::exception & e) {
+      tools::logger()->debug("[Gimbal] mc02 drain failed: {}", e.what());
+    }
 
-    std::lock_guard<std::mutex> lock(mutex_);
+    while (buffer.size() >= 5) {
+      if (buffer[0] != mc02::HEADER) {
+        auto it = std::find(buffer.begin() + 1, buffer.end(), mc02::HEADER);
+        buffer.erase(buffer.begin(), it);
+        continue;
+      }
 
-    state_.yaw = rx_data_.yaw;
-    state_.yaw_vel = rx_data_.yaw_vel;
-    state_.pitch = rx_data_.pitch;
-    state_.pitch_vel = rx_data_.pitch_vel;
-    state_.bullet_speed = rx_data_.bullet_speed;
-    state_.bullet_count = rx_data_.bullet_count;
+      if (!mc02::check_to_pc_header(buffer.data(), buffer.size())) {
+        buffer.erase(buffer.begin());
+        continue;
+      }
 
-    switch (rx_data_.mode) {
-      case 0:
-        mode_ = GimbalMode::IDLE;
-        break;
-      case 1:
+      if (buffer.size() < sizeof(mc02::ToPcFrame)) break;
+
+      mc02::ToPcData data;
+      if (!mc02::decode_to_pc(buffer.data(), sizeof(mc02::ToPcFrame), data)) {
+        buffer.erase(buffer.begin());
+        continue;
+      }
+
+      const auto t = std::chrono::steady_clock::now();
+      Eigen::Quaterniond q(data.q[0], data.q[1], data.q[2], data.q[3]);
+      queue_.push({q, t});
+
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        state_.yaw = data.yaw;
+        state_.yaw_vel = data.yaw_vel;
+        state_.pitch = data.pitch;
+        state_.pitch_vel = data.pitch_vel;
+        state_.bullet_speed = data.bullet_speed;
+        state_.bullet_count = data.bullet_count;
+        state_.color = data.color;
+        // mc02->pc 数据里没有云台模式字段：收到数据即视为自瞄模式
         mode_ = GimbalMode::AUTO_AIM;
-        break;
-      case 2:
-        mode_ = GimbalMode::SMALL_BUFF;
-        break;
-      case 3:
-        mode_ = GimbalMode::BIG_BUFF;
-        break;
-      default:
-        mode_ = GimbalMode::IDLE;
-        tools::logger()->warn("[Gimbal] Invalid mode: {}", rx_data_.mode);
-        break;
+      }
+
+      buffer.erase(buffer.begin(), buffer.begin() + sizeof(mc02::ToPcFrame));
     }
+
+    if (buffer.size() > 4096) buffer.clear();
   }
 
-  tools::logger()->info("[Gimbal] read_thread stopped.");
+  tools::logger()->info("[Gimbal] mc02 read_thread stopped.");
 }
 
 void Gimbal::reconnect()

@@ -65,9 +65,8 @@ uvl:
 
 #####-----iRAYPLE A3138CG000 相机-----#####
 camera_name: "irayple"
-# 8fps 帧周期 125ms：用长曝光+低增益大幅降噪（30ms/1dB 实测噪声 sigma≈5，
-# 8ms/8dB 约 14~21）；红灯仍保持纯红不糊白，颜色掩码可稳定提取
-exposure_ms: 30.0
-gain: 1.0
+# 高帧率优先：92fps 帧周期约 10.9ms，曝光需 ≤10.8ms；缩短曝光画面会变暗，可补光或提高 gain
+exposure_ms: 10.0
+gain: 3.0
 serial: "DG00851DAK00052"
-frame_rate: 8.0
+frame_rate: 92.0

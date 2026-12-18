@@ -45,6 +45,16 @@ int main(int argc, char * argv[])
   auto_aim::Tracker tracker(config_path, solver);
   auto_aim::Planner planner(config_path);
 
+  // 精简窗口（去掉 OpenCV Qt 工具栏/状态栏），避免高 DPI 下窗口被撑大
+  const int win_flags =
+    cv::WINDOW_NORMAL | cv::WINDOW_GUI_NORMAL | cv::WINDOW_KEEPRATIO;
+  cv::namedWindow("detection", win_flags);
+  cv::resizeWindow("detection", 640, 512);
+  cv::moveWindow("detection", 40, 40);
+  cv::namedWindow("reprojection", win_flags);
+  cv::resizeWindow("reprojection", 640, 512);
+  cv::moveWindow("reprojection", 720, 40);
+
   tools::ThreadSafeQueue<std::optional<auto_aim::Target>, true> target_queue(1);
   target_queue.push(std::nullopt);
 
@@ -52,6 +62,7 @@ int main(int argc, char * argv[])
   auto plan_thread = std::thread([&]() {
     auto t0 = std::chrono::steady_clock::now();
     uint16_t last_bullet_count = 0;
+    bool last_control = false;
 
     while (!quit) {
       auto target = target_queue.front();
@@ -61,6 +72,17 @@ int main(int argc, char * argv[])
       gimbal.send(
         plan.control, plan.fire, plan.yaw, plan.yaw_vel, plan.yaw_acc, plan.pitch, plan.pitch_vel,
         plan.pitch_acc);
+
+      if (plan.control != last_control) {
+        if (plan.control) {
+          tools::logger()->info(
+            "[AutoAim] 目标已确认，下发云台目标数据: yaw={:.3f} pitch={:.3f} fire={}", plan.yaw,
+            plan.pitch, plan.fire ? 1 : 0);
+        } else {
+          tools::logger()->info("[AutoAim] 无有效目标，停止下发控制 (mode=0)");
+        }
+        last_control = plan.control;
+      }
 
       auto fired = gs.bullet_count > last_bullet_count;
       last_bullet_count = gs.bullet_count;
@@ -106,6 +128,8 @@ int main(int argc, char * argv[])
 
   cv::Mat img;
   std::chrono::steady_clock::time_point t;
+  std::string last_tracker_state = "lost";
+  auto last_tracker_log = std::chrono::steady_clock::now() - 5s;
 
   while (!exiter.exit()) {
     camera.read(img, t);
@@ -114,6 +138,16 @@ int main(int argc, char * argv[])
     solver.set_R_gimbal2world(q);
     auto armors = yolo.detect(img);
     auto targets = tracker.track(armors, t);
+    const auto tracker_state = tracker.state();
+    if (tracker_state != last_tracker_state) {
+      const auto now = std::chrono::steady_clock::now();
+      // temp_lost <-> tracking 抖动时限制日志频率，避免刷屏
+      if (tracker_state == "lost" || now - last_tracker_log > 1s) {
+        tools::logger()->info("[Tracker] state: {} -> {}", last_tracker_state, tracker_state);
+        last_tracker_log = now;
+      }
+      last_tracker_state = tracker_state;
+    }
     if (!targets.empty())
       target_queue.push(targets.front());
     else

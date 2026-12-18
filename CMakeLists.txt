@@ -106,6 +106,14 @@ target_link_libraries(minimum_vision_system ${OpenCV_LIBS} fmt::fmt yaml-cpp too
 add_executable(gimbal_test tests/gimbal_test.cpp)
 target_link_libraries(gimbal_test ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
 
+add_executable(gimbal_mc02_test tests/gimbal_mc02_test.cpp)
+target_link_libraries(gimbal_mc02_test ${OpenCV_LIBS} fmt::fmt yaml-cpp tools io)
+add_test(NAME gimbal_mc02_test COMMAND gimbal_mc02_test)
+
+# mc02 下位机实机通讯测试（需要连接真实串口；不加入 ctest）
+add_executable(gimbal_mc02_comm_test tests/gimbal_mc02_comm_test.cpp)
+target_link_libraries(gimbal_mc02_comm_test ${OpenCV_LIBS} fmt::fmt yaml-cpp tools io)
+
 add_executable(planner_test tests/planner_test.cpp)
 target_link_libraries(planner_test ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
 

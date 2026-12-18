@@ -39,10 +39,13 @@ private:
 
   ov::Core core_;
   ov::CompiledModel compiled_model_;
+  ov::InferRequest infer_request_;
 
   cv::Rect roi_;
   cv::Point2f offset_;
   cv::Mat tmp_img_;
+  cv::Mat input_img_;  // 复用 640x640 输入缓冲，避免每帧分配+清零
+  int input_w_ = 0, input_h_ = 0;
 
   Detector detector_;
   friend class MultiThreadDetector;

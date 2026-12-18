@@ -58,7 +58,116 @@ cd /home/liu/vision_sp_25
   --image=/path/to/frame.png --output=/tmp/armor_detect_image.png
 ```
 
-## 4. 后台静默运行（终端不刷屏）
+## 4. iRAYPLE + MPC 自瞄启动
+
+配置：`configs/irayple_mpc.yaml`（iRAYPLE A3138CG000 + UVL 观测 + MPC 规划器，串口云台 `/dev/gimbal`，mc02 协议）。
+
+```bash
+cd /home/liu/vision_sp_25
+
+# 首次使用先编译 MPC 程序
+cmake --build build --target standard_mpc auto_aim_debug_mpc -j8
+
+# 确保没有其它程序占用相机，再启动自瞄
+pkill -INT -x camera_test
+pkill -INT -f 'build/camera_detect_test'
+
+# 实车自瞄（无窗口；Ctrl+C 退出）
+./build/standard_mpc configs/irayple_mpc.yaml
+
+# 调试版（额外显示 reprojection 重投影窗口：绿框=跟踪到的装甲，红框=MPC 本帧瞄准点；按 q 或 Ctrl+C 退出）
+# 注意：调试版同样会向云台发控制指令
+./build/auto_aim_debug_mpc configs/irayple_mpc.yaml
+```
+
+- 红/蓝方：改配置里的 `enemy_color: "red"`（蓝方改 `"blue"`）
+- 串口云台设备：`com_port`（USB 虚拟串口一般为 `/dev/ttyACM0`，或 udev 别名 `/dev/gimbal`）、`baudrate: 921600`，按实车修改（协议固定为 mc02）
+- 开火阈值：MPC 程序用 `planner` 段的 `fire_thresh`（不是 `shooter` 段的容差）
+- 实车微调项：`yaw_offset`、`pitch_offset`、`decision_speed`、`high_speed_delay_time`、`low_speed_delay_time`
+- 相机参数：`camera_name: "irayple"`、`serial: "DG00851DAK00052"`、`exposure_ms: 10.0`、`gain: 3.0`、`frame_rate: 92.0`
+- ⚠️ 标定：`camera_matrix` / `distort_coeffs` / `R_camera2gimbal` / `t_camera2gimbal` 目前是占位初值，
+  实车自瞄前必须用 `calibrate_camera` / `calibrate_handeye` 对 irayple 相机重新标定后替换
+
+### 4.1 mc02 下位机通讯测试
+
+编译测试工具：
+
+```bash
+cmake --build build --target gimbal_mc02_comm_test -j8
+```
+
+安全测试（只接收，不下发任何控制指令，云台不动）：
+
+```bash
+# 使用配置里的 com_port（当前为 /dev/gimbal）
+./build/gimbal_mc02_comm_test --config=configs/irayple_mpc.yaml --duration=5
+
+# 或用实际串口覆盖配置
+./build/gimbal_mc02_comm_test --port=/dev/ttyACM0 --baud=921600 --duration=5
+```
+
+输出每秒统计：接收字节、有效帧数与帧率、长度/命令/CRC8/CRC16/解码错误数、跳过字节数、载荷异常数，并打印最近一帧的 color、四元数、yaw/pitch、子弹速度与发射计数。
+
+可选：周期发送 `mode=0`（不控制云台）帧测试上位机→下位机发送链路：
+
+```bash
+./build/gimbal_mc02_comm_test --port=/dev/ttyACM0 --duration=5 --send-mode=0 --send-rate=50
+```
+
+查看收发数据值：
+
+```bash
+# 每 N 个接收帧打印一行解码值（1=每帧，100≈10行/秒，1000≈1行/秒）
+./build/gimbal_mc02_comm_test --port=/dev/ttyACM1 --duration=5 --print-every=100
+
+# 同时打印发送值，并保存双向原始字节
+./build/gimbal_mc02_comm_test --port=/dev/ttyACM1 --duration=5 \
+  --send-mode=0 --send-rate=50 --print-every=100 --print-tx-every=5 \
+  --dump=/tmp/mc02_rx.bin --dump-tx=/tmp/mc02_tx.bin
+
+xxd /tmp/mc02_rx.bin | head -30
+xxd /tmp/mc02_tx.bin | head -30
+```
+
+> 不限时运行：`--duration=0`，配合 `--print-every` / `--print-tx-every` 可实时观察收发值；持续收发测试建议把输出重定向到日志后 `tail -f`。
+
+> ⚠️ `--send-mode=1/2` 会真实控制云台（`2` 还会开火），仅在台架安全状态下使用；结束时程序会自动补发一帧 `mode=0`。
+
+### 4.2 自瞄程序运行时获取 MC02 数据流
+
+自瞄程序（`standard_mpc` / `auto_aim_debug_mpc`）运行时会独占串口，不能再同时运行 `gimbal_mc02_comm_test` 或 `cat /dev/ttyACM1`。使用 `io::Gimbal` 内置的原始数据转储：
+
+```bash
+# 每次运行用独立目录；rx.bin / tx.bin 会被覆盖
+MC02_DUMP_DIR=/tmp/mc02_run ./build/standard_mpc configs/irayple_mpc.yaml
+
+# 或调试版
+MC02_DUMP_DIR=/tmp/mc02_run ./build/auto_aim_debug_mpc configs/irayple_mpc.yaml
+```
+
+也可以在配置文件中设置（环境变量优先）：
+
+```yaml
+mc02_dump_dir: "/tmp/mc02_run"
+```
+
+运行后得到：
+- `/tmp/mc02_run/rx.bin`：mc02→pc 原始串口字节（含错帧/垃圾字节）
+- `/tmp/mc02_run/tx.bin`：pc→mc02 实际发送的帧字节（每帧 32B）
+
+离线解析（统计帧数/CRC 错误/载荷异常，并可导出 CSV）：
+
+```bash
+python3 scripts/mc02_parse.py /tmp/mc02_run/rx.bin --csv /tmp/mc02_run/rx.csv
+python3 scripts/mc02_parse.py /tmp/mc02_run/tx.bin --tx --csv /tmp/mc02_run/tx.csv
+# CSV 抽稀（例如每 10 帧写一行）
+python3 scripts/mc02_parse.py /tmp/mc02_run/rx.bin --csv /tmp/mc02_run/rx.csv --stride 10
+```
+
+> 注意：`configs/irayple_mpc.yaml` 的 `com_port` 目前是 `/dev/gimbal`，需按实车改为 `/dev/ttyACM1` 或稳定的 by-id 路径，否则自瞄程序无法打开下位机串口。
+
+
+## 5. 后台静默运行（终端不刷屏）
 
 ```bash
 cd /home/liu/vision_sp_25
@@ -70,6 +179,10 @@ setsid -f ./build/camera_test --config-path=configs/irayple.yaml --display \
 # 装甲检测画面
 setsid -f ./build/camera_detect_test configs/irayple_armor.yaml \
   > /tmp/armor_detect.log 2>&1 < /dev/null
+
+# iRAYPLE + MPC 自瞄（无窗口；先确保没有其它程序占用相机）
+setsid -f ./build/standard_mpc configs/irayple_mpc.yaml \
+  > /tmp/irayple_mpc.log 2>&1 < /dev/null
 ```
 
 查看日志：
@@ -77,22 +190,30 @@ setsid -f ./build/camera_detect_test configs/irayple_armor.yaml \
 ```bash
 tail -f /tmp/camera_display.log
 tail -f /tmp/armor_detect.log
+tail -f /tmp/irayple_mpc.log
 ```
 
-关闭后台画面仍使用前面的 `pkill -INT ...` 命令。
+关闭后台画面/程序仍使用 `pkill -INT ...`：
 
-## 5. 相关配置
+```bash
+pkill -INT -x camera_test
+pkill -INT -f 'build/camera_detect_test'
+pkill -INT -f 'build/standard_mpc'   # 关闭 MPC 自瞄（调试版为 build/auto_aim_debug_mpc）
+```
+
+## 6. 相关配置
 
 | 配置文件 | 用途 | 相机参数 |
 |---|---|---|
 | `configs/irayple.yaml` | 普通实时画面 | `exposure_ms: 50`、`gain: 3`、`frame_rate: 8` |
 | `configs/irayple_armor.yaml` | 装甲板识别/检测 | `exposure_ms: 30`、`gain: 1`、`frame_rate: 8` |
+| `configs/irayple_mpc.yaml` | iRAYPLE + MPC 自瞄（`standard_mpc` / `auto_aim_debug_mpc`） | `exposure_ms: 10`、`gain: 3`、`frame_rate: 92` |
 
 - 相机：iRAYPLE `MV-A3138CG000`，序列号 `DG00851DAK00052`，相机 IP `192.168.31.88`
 - 主机网卡：`enx00e07a10139a`，NetworkManager 连接 `irayple-cam`，静态 IP `192.168.31.100/24`
 - 当前使用的是 100Mb USB 转网口（RTL8152），全分辨率帧率上限约 8.65fps；换 USB3 千兆网卡后可提升到 60~85fps
 
-## 6. 仿真器（rm_aim_sim）开启与关闭
+## 7. 仿真器（rm_aim_sim）开启与关闭
 
 仿真器默认目录为 `$HOME/rm_aim_sim`（可用环境变量 `RM_AIM_SIM_DIR` 指定），需提前编译本仓库客户端：
 
@@ -150,7 +271,7 @@ SIM_REMOTE=0 ./scripts/run_sim.sh        # 启动时自瞄开关为“关”
 > `sim_client.sh` 只连接已经运行的仿真器，不会替你启停仿真器。  
 > 若在 VS Code(snap) 终端里发现帧率异常低/自瞄失锁，脚本已自动清除 snap 的软件渲染环境变量；可检查 `grep 'Using Device' /tmp/rm_aim_sim.log` 应显示 Intel Iris Xe。
 
-## 7. 自瞄开启与关闭
+## 8. 自瞄开启与关闭
 
 自瞄的“开/关”由仿真器画面左侧 **「云台控制 / GIMBAL」** 面板最下面的 **「本机自瞄控制」** 复选框控制（写入 `state.json` 的 `ipc.enabled`，客户端 20ms 内响应）：
 
