@@ -209,7 +209,7 @@ double Solver::solve_uvl(Armor & armor) const
 }
 
 //solvePnP（获得姿态）
-void Solver::solve(Armor & armor) const
+void Solver::solve(Armor & armor, double yaw_hint) const
 {
   const auto & object_points =
     (armor.type == ArmorType::big) ? BIG_ARMOR_POINTS : SMALL_ARMOR_POINTS;
@@ -241,7 +241,7 @@ void Solver::solve(Armor & armor) const
                      armor.name == ArmorName::five);
   if (is_balance) return;
 
-  optimize_yaw(armor);
+  optimize_yaw(armor, yaw_hint);
 }
 
 std::vector<cv::Point2f> Solver::reproject_armor(
@@ -350,22 +350,29 @@ double Solver::oupost_reprojection_error(Armor armor, const double & pitch)
   return error;
 }
 
-void Solver::optimize_yaw(Armor & armor) const
+void Solver::optimize_yaw(Armor & armor, double yaw_hint) const
 {
   Eigen::Vector3d gimbal_ypr = tools::eulers(R_gimbal2world_, 2, 1, 0);
 
   constexpr double SEARCH_RANGE = 140;  // degree
   auto yaw0 = tools::limit_rad(gimbal_ypr[0] - SEARCH_RANGE / 2 * CV_PI / 180.0);
 
-  auto min_error = 1e10;
+  // 正面观察时装甲板左右对称的两个 yaw 解重投影误差几乎相等，纯取下最小误差会
+  // 逐帧翻转，导致 EKF 的 target yaw/w 抖动、重投影装甲框发散。这里加入围绕
+  // yaw_hint 的时间先验惩罚（px/rad），预测真值变化不大时保持原解分支。
+  const double hint = std::isfinite(yaw_hint) ? yaw_hint : armor.ypr_in_world[0];
+  constexpr double YAW_HINT_WEIGHT = 25.0;  // px per rad
+
+  auto min_cost = 1e10;
   auto best_yaw = armor.ypr_in_world[0];
 
   for (int i = 0; i < SEARCH_RANGE; i++) {
     double yaw = tools::limit_rad(yaw0 + i * CV_PI / 180.0);
     auto error = armor_reprojection_error(armor, yaw, (i - SEARCH_RANGE / 2) * CV_PI / 180.0);
+    error += YAW_HINT_WEIGHT * std::abs(tools::limit_rad(yaw - hint));
 
-    if (error < min_error) {
-      min_error = error;
+    if (error < min_cost) {
+      min_cost = error;
       best_yaw = yaw;
     }
   }

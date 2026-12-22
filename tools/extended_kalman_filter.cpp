@@ -62,8 +62,10 @@ Eigen::VectorXd ExtendedKalmanFilter::update(
   double nis = residual.transpose() * S.inverse() * residual;
   double nees = (x - x_prior).transpose() * P.inverse() * (x - x_prior);
 
-  // 卡方检验阈值（自由度=4，取置信水平95%）
-  constexpr double nis_threshold = 0.711;
+  // 卡方检验阈值：观测维度为 4，NIS 服从 χ²(4)，95% 置信阈值是 9.488。
+  // 之前写的 0.711 是 χ²(1) 的阈值，导致正常的 4 维观测也几乎每帧被判为
+  // NIS 失败，Tracker 周期性触发 Bad Converge -> lost -> 重捕，跟踪数据跳变。
+  constexpr double nis_threshold = 9.4877;
   constexpr double nees_threshold = 0.711;
 
   if (nis > nis_threshold) nis_count_++, data["nis_fail"] = 1;

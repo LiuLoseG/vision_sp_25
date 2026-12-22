@@ -1,7 +1,14 @@
 #include "gimbal.hpp"
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <vector>
 
@@ -30,6 +37,16 @@ Gimbal::Gimbal(const std::string & config_path)
     serial_.open();
   } catch (const std::exception & e) {
     tools::logger()->error("[Gimbal] Failed to open serial: {}", e.what());
+    exit(1);
+  }
+
+  // 独占串口：Linux 下两个进程可同时 open 同一个 tty，select 会同时唤醒双方，
+  // 一方读走数据后另一方 read() 返回 0，serial 库会误报 "device disconnected?" 并刷屏。
+  if (!acquire_port_lock()) {
+    try {
+      serial_.close();
+    } catch (...) {
+    }
     exit(1);
   }
 
@@ -71,7 +88,11 @@ Gimbal::~Gimbal()
 {
   quit_ = true;
   if (thread_.joinable()) thread_.join();
-  serial_.close();
+  try {
+    serial_.close();
+  } catch (...) {
+  }
+  release_port_lock();
   if (rx_dump_.is_open()) {
     rx_dump_.flush();
     rx_dump_.close();
@@ -148,8 +169,15 @@ void Gimbal::send(
       tx_dump_.write(
         reinterpret_cast<const char *>(&frame), static_cast<std::streamsize>(written));
     }
+    tx_error_count_ = 0;
   } catch (const std::exception & e) {
-    tools::logger()->warn("[Gimbal] Failed to write serial: {}", e.what());
+    if (tx_error_count_ == 0) {
+      tools::logger()->warn("[Gimbal] Failed to write serial: {}", e.what());
+    } else if (tx_error_count_ % 100 == 0) {
+      tools::logger()->debug(
+        "[Gimbal] Failed to write serial ({} 次): {}", tx_error_count_, e.what());
+    }
+    ++tx_error_count_;
   }
 }
 
@@ -160,10 +188,14 @@ void Gimbal::read_thread()
   std::vector<uint8_t> buffer;
   buffer.reserve(256);
   int timeout_count = 0;
+  int consecutive_read_errors = 0;
+  constexpr int kMaxConsecutiveReadErrors = 20;  // 连续异常约 100ms 后重连
+  auto last_error_log = std::chrono::steady_clock::now() - std::chrono::seconds(1);
 
   while (!quit_) {
     if (timeout_count > 1000) {  // 5ms 超时下约 5s 无数据，尝试重连
       timeout_count = 0;
+      consecutive_read_errors = 0;
       tools::logger()->warn("[Gimbal] Too many timeouts, attempting to reconnect...");
       reconnect();
       buffer.clear();
@@ -174,9 +206,29 @@ void Gimbal::read_thread()
     size_t n = 0;
     try {
       n = serial_.read(&first, 1);
+      consecutive_read_errors = 0;
     } catch (const std::exception & e) {
-      tools::logger()->debug("[Gimbal] mc02 serial read failed: {}", e.what());
-      timeout_count++;
+      ++consecutive_read_errors;
+      const auto now = std::chrono::steady_clock::now();
+      // 限速：首次和之后每秒最多一条，避免设备掉线时刷爆日志
+      if (consecutive_read_errors == 1 || now - last_error_log >= std::chrono::seconds(1)) {
+        tools::logger()->warn(
+          "[Gimbal] mc02 serial read failed ({} 次): {}", consecutive_read_errors, e.what());
+        last_error_log = now;
+      }
+
+      if (consecutive_read_errors >= kMaxConsecutiveReadErrors) {
+        tools::logger()->warn(
+          "[Gimbal] 串口连续 {} 次读取失败，尝试重新打开串口...", consecutive_read_errors);
+        consecutive_read_errors = 0;
+        timeout_count = 0;
+        buffer.clear();
+        reconnect();
+        continue;
+      }
+
+      // 必须退避，否则异常时会无延时忙等
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
       continue;
     }
 
@@ -207,7 +259,12 @@ void Gimbal::read_thread()
         avail = serial_.available();
       }
     } catch (const std::exception & e) {
-      tools::logger()->debug("[Gimbal] mc02 drain failed: {}", e.what());
+      ++consecutive_read_errors;
+      const auto now = std::chrono::steady_clock::now();
+      if (now - last_error_log >= std::chrono::seconds(1)) {
+        tools::logger()->debug("[Gimbal] mc02 drain failed: {}", e.what());
+        last_error_log = now;
+      }
     }
 
     while (buffer.size() >= 5) {
@@ -256,25 +313,74 @@ void Gimbal::read_thread()
   tools::logger()->info("[Gimbal] mc02 read_thread stopped.");
 }
 
+bool Gimbal::acquire_port_lock()
+{
+  if (port_lock_fd_ >= 0) return true;
+
+  const auto port = serial_.getPort();
+  port_lock_fd_ = ::open(port.c_str(), O_RDWR | O_NOCTTY | O_CLOEXEC);
+  if (port_lock_fd_ < 0) {
+    tools::logger()->warn(
+      "[Gimbal] 串口加锁失败: 无法打开 {}: {}", port, std::strerror(errno));
+    return false;
+  }
+
+  if (::flock(port_lock_fd_, LOCK_EX | LOCK_NB) != 0) {
+    const int err = errno;
+    ::close(port_lock_fd_);
+    port_lock_fd_ = -1;
+    if (err == EWOULDBLOCK || err == EAGAIN) {
+      tools::logger()->error(
+        "[Gimbal] 串口 {} 已被另一个进程占用：请确认没有重复启动自瞄程序或串口测试工具，"
+        "关闭旧进程后再启动（同一串口被两个进程同时读会报 device disconnected? 刷屏）",
+        port);
+    } else {
+      tools::logger()->error(
+        "[Gimbal] 串口 {} 加锁失败: {}", port, std::strerror(err));
+    }
+    return false;
+  }
+
+  return true;
+}
+
+void Gimbal::release_port_lock()
+{
+  if (port_lock_fd_ < 0) return;
+  ::flock(port_lock_fd_, LOCK_UN);
+  ::close(port_lock_fd_);
+  port_lock_fd_ = -1;
+}
+
 void Gimbal::reconnect()
 {
-  int max_retry_count = 10;
+  const int max_retry_count = 10;
   for (int i = 0; i < max_retry_count && !quit_; ++i) {
     tools::logger()->warn("[Gimbal] Reconnecting serial, attempt {}/{}...", i + 1, max_retry_count);
     try {
       serial_.close();
-      std::this_thread::sleep_for(std::chrono::seconds(1));
-    } catch (...) {
+    } catch (const std::exception & e) {
+      tools::logger()->debug("[Gimbal] close serial failed: {}", e.what());
     }
+    release_port_lock();
+
+    // 分段睡眠，析构设置 quit_ 后能尽快退出
+    for (int j = 0; j < 10 && !quit_; ++j) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (quit_) break;
 
     try {
       serial_.open();  // 尝试重新打开
+      if (!acquire_port_lock()) {
+        serial_.close();
+        continue;
+      }
       queue_.clear();
       tools::logger()->info("[Gimbal] Reconnected serial successfully.");
       break;
     } catch (const std::exception & e) {
       tools::logger()->warn("[Gimbal] Reconnect failed: {}", e.what());
-      std::this_thread::sleep_for(std::chrono::seconds(1));
     }
   }
 }

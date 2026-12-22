@@ -1,5 +1,7 @@
 #include "planner.hpp"
 
+#include <cmath>
+#include <limits>
 #include <vector>
 
 #include "tools/math_tools.hpp"
@@ -19,6 +21,8 @@ Planner::Planner(const std::string & config_path)
   decision_speed_ = tools::read<double>(yaml, "decision_speed");
   high_speed_delay_time_ = tools::read<double>(yaml, "high_speed_delay_time");
   low_speed_delay_time_ = tools::read<double>(yaml, "low_speed_delay_time");
+  if (yaml["spin_center_speed"]) spin_center_speed_ = yaml["spin_center_speed"].as<double>();
+  if (yaml["spin_fire_thresh"]) spin_fire_thresh_ = yaml["spin_fire_thresh"].as<double>();
 
   setup_yaw_solver(config_path);
   setup_pitch_solver(config_path);
@@ -45,11 +49,18 @@ Plan Planner::plan(Target target, double bullet_speed)
   target.predict(bullet_traj.fly_time);
 
   // 2. Get trajectory
+  // 高速自转时瞄准旋转中心（不再追逐切换的装甲板），只在装甲板经过
+  // 瞄准线时开火；低速/静止目标仍跟随最近装甲板。
+  const bool center_mode =
+    spin_center_speed_ > 0 && target.armor_num() == 4 &&
+    std::abs(target.ekf_x()[7]) > spin_center_speed_;
   double yaw0;
   Trajectory traj;
+  Eigen::Vector2d armor_fire_aim(
+    std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN());
   try {
-    yaw0 = aim(target, bullet_speed)(0);
-    traj = get_trajectory(target, yaw0, bullet_speed);
+    yaw0 = (center_mode ? aim_center(target, bullet_speed) : aim(target, bullet_speed))(0);
+    traj = get_trajectory(target, yaw0, bullet_speed, center_mode, &armor_fire_aim);
   } catch (const std::exception & e) {
     tools::logger()->warn("Unsolvable target {:.2f}", bullet_speed);
     return {false};
@@ -72,24 +83,37 @@ Plan Planner::plan(Target target, double bullet_speed)
 
   Plan plan;
   plan.control = true;
+  plan.center_aim = center_mode;
 
   plan.target_yaw = tools::limit_rad(traj(0, HALF_HORIZON) + yaw0);
   plan.target_pitch = traj(2, HALF_HORIZON);
 
-  plan.yaw = tools::limit_rad(yaw_solver_->work->x(0, HALF_HORIZON) + yaw0);
-  plan.yaw_vel = yaw_solver_->work->x(1, HALF_HORIZON);
-  plan.yaw_acc = yaw_solver_->work->u(0, HALF_HORIZON);
+  // TinyMPC 的 work->x/u 是 ADMM 迭代中的未投影变量，可能明显超过 max_yaw_acc；
+  // solution->x/u 才是投影到输入约束后的可行轨迹，规划输出和开火判断都应使用它。
+  plan.yaw = tools::limit_rad(yaw_solver_->solution->x(0, HALF_HORIZON) + yaw0);
+  plan.yaw_vel = yaw_solver_->solution->x(1, HALF_HORIZON);
+  plan.yaw_acc = yaw_solver_->solution->u(0, HALF_HORIZON);
 
-  plan.pitch = pitch_solver_->work->x(0, HALF_HORIZON);
-  plan.pitch_vel = pitch_solver_->work->x(1, HALF_HORIZON);
-  plan.pitch_acc = pitch_solver_->work->u(0, HALF_HORIZON);
+  plan.pitch = pitch_solver_->solution->x(0, HALF_HORIZON);
+  plan.pitch_vel = pitch_solver_->solution->x(1, HALF_HORIZON);
+  plan.pitch_acc = pitch_solver_->solution->u(0, HALF_HORIZON);
 
   auto shoot_offset_ = 2;
-  plan.fire =
-    std::hypot(
-      traj(0, HALF_HORIZON + shoot_offset_) - yaw_solver_->work->x(0, HALF_HORIZON + shoot_offset_),
-      traj(2, HALF_HORIZON + shoot_offset_) -
-        pitch_solver_->work->x(0, HALF_HORIZON + shoot_offset_)) < fire_thresh_;
+  const int fire_col = HALF_HORIZON + shoot_offset_;
+  if (center_mode) {
+    // 规划轨迹指向旋转中心，枪管指向与某块装甲板预测方位的角误差足够小才开火。
+    const double plan_yaw_abs = tools::limit_rad(yaw_solver_->solution->x(0, fire_col) + yaw0);
+    const double plan_pitch_abs = pitch_solver_->solution->x(0, fire_col);
+    const double yaw_err = tools::limit_rad(armor_fire_aim(0) - plan_yaw_abs);
+    const double pitch_err = armor_fire_aim(1) - plan_pitch_abs;
+    plan.fire = std::isfinite(yaw_err) && std::isfinite(pitch_err) &&
+                std::hypot(yaw_err, pitch_err) < spin_fire_thresh_;
+  } else {
+    plan.fire =
+      std::hypot(
+        traj(0, fire_col) - yaw_solver_->solution->x(0, fire_col),
+        traj(2, fire_col) - pitch_solver_->solution->x(0, fire_col)) < fire_thresh_;
+  }
   return plan;
 }
 
@@ -127,7 +151,8 @@ void Planner::setup_yaw_solver(const std::string & config_path)
   Eigen::MatrixXd u_max = Eigen::MatrixXd::Constant(1, HORIZON - 1, max_yaw_acc);
   tiny_set_bound_constraints(yaw_solver_, x_min, x_max, u_min, u_max);
 
-  yaw_solver_->settings->max_iter = 10;
+  yaw_solver_->settings->max_iter =
+    yaml["mpc_max_iter"] ? yaml["mpc_max_iter"].as<int>() : 10;
 }
 
 void Planner::setup_pitch_solver(const std::string & config_path)
@@ -150,7 +175,8 @@ void Planner::setup_pitch_solver(const std::string & config_path)
   Eigen::MatrixXd u_max = Eigen::MatrixXd::Constant(1, HORIZON - 1, max_pitch_acc);
   tiny_set_bound_constraints(pitch_solver_, x_min, x_max, u_min, u_max);
 
-  pitch_solver_->settings->max_iter = 10;
+  pitch_solver_->settings->max_iter =
+    yaml["mpc_max_iter"] ? yaml["mpc_max_iter"].as<int>() : 10;
 }
 
 Eigen::Matrix<double, 2, 1> Planner::aim(const Target & target, double bullet_speed)
@@ -176,19 +202,45 @@ Eigen::Matrix<double, 2, 1> Planner::aim(const Target & target, double bullet_sp
   return {tools::limit_rad(azim + yaw_offset_), -bullet_traj.pitch - pitch_offset_};
 }
 
-Trajectory Planner::get_trajectory(Target & target, double yaw0, double bullet_speed)
+Eigen::Matrix<double, 2, 1> Planner::aim_center(const Target & target, double bullet_speed) const
+{
+  const auto & x = target.ekf_x();
+  const Eigen::Vector3d xyz(x[0], x[2], x[4]);  // 旋转中心
+  const auto dist = xyz.head<2>().norm();
+  auto bullet_traj = tools::Trajectory(bullet_speed, dist, xyz.z());
+  if (bullet_traj.unsolvable) throw std::runtime_error("Unsolvable bullet trajectory!");
+
+  auto azim = std::atan2(xyz.y(), xyz.x());
+  return {tools::limit_rad(azim + yaw_offset_), -bullet_traj.pitch - pitch_offset_};
+}
+
+Trajectory Planner::get_trajectory(
+  Target & target, double yaw0, double bullet_speed, bool aim_at_center,
+  Eigen::Vector2d * armor_aim_at_fire)
 {
   Trajectory traj;
 
+  auto get_aim = [&](const Target & t) {
+    return aim_at_center ? aim_center(t, bullet_speed) : aim(t, bullet_speed);
+  };
+
   target.predict(-DT * (HALF_HORIZON + 1));
-  auto yaw_pitch_last = aim(target, bullet_speed);
+  auto yaw_pitch_last = get_aim(target);
 
   target.predict(DT);  // [0] = -HALF_HORIZON * DT -> [HHALF_HORIZON] = 0
-  auto yaw_pitch = aim(target, bullet_speed);
+  auto yaw_pitch = get_aim(target);
 
   for (int i = 0; i < HORIZON; i++) {
+    if (aim_at_center && armor_aim_at_fire && i == HALF_HORIZON + 2) {
+      *armor_aim_at_fire = aim(target, bullet_speed);
+      // 开火判定仍用最近装甲板的预测方位；调试红框则显示实际瞄准的旋转中心，
+      // 这样重投影窗口中红框稳定在旋转中心，而不是随装甲板移动让人误以为发散。
+      const auto & x = target.ekf_x();
+      debug_xyza = Eigen::Vector4d(x[0], x[2], x[4], x[6]);
+    }
+
     target.predict(DT);
-    auto yaw_pitch_next = aim(target, bullet_speed);
+    auto yaw_pitch_next = get_aim(target);
 
     auto yaw_vel = tools::limit_rad(yaw_pitch_next(0) - yaw_pitch_last(0)) / (2 * DT);
     auto pitch_vel = (yaw_pitch_next(1) - yaw_pitch_last(1)) / (2 * DT);

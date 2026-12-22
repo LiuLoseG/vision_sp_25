@@ -44,6 +44,9 @@ private:
   int min_detect_count_;
   int max_temp_lost_count_;
   int detect_count_;
+  int detect_miss_count_ = 0;
+  // detecting 阶段允许的连续漏检次数（0 = 旧行为，漏检一帧即回 lost）
+  int max_detect_miss_count_ = 0;
   int temp_lost_count_;
   int outpost_max_temp_lost_count_;
   int normal_temp_lost_count_;
@@ -56,6 +59,8 @@ private:
   // 匀加速（CA）模型：额外估计 x/y 加速度，变速端点跟随更紧
   bool use_ca_ = true;
   double jerk_var_ = 200.0;
+  // 半径初值方差：默认 1e-3；PnP 模式下可放大以自适应单板自转(r→0)或整车绕心自转
+  double radius_var_ = 1e-3;
   std::string state_, pre_state_;
   Target target_;
   std::chrono::steady_clock::time_point last_timestamp_;

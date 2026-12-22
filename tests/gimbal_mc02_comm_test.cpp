@@ -1,6 +1,11 @@
 // mc02 下位机实机通讯测试工具（USB 虚拟串口）
 // 用法：./build/gimbal_mc02_comm_test --config=configs/irayple_mpc.yaml --duration=5
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -8,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -26,6 +32,43 @@ namespace
 volatile std::sig_atomic_t stop_requested = 0;
 
 void handle_signal(int) { stop_requested = 1; }
+
+// 与 io::Gimbal 使用同一 flock 约定：串口只允许一个进程独占打开，
+// 避免两个进程同时读同一个 tty 触发 "device reports readiness to read ..." 刷屏。
+struct PortLock
+{
+  int fd = -1;
+
+  ~PortLock()
+  {
+    if (fd >= 0) {
+      ::flock(fd, LOCK_UN);
+      ::close(fd);
+    }
+  }
+
+  bool acquire(const std::string & path)
+  {
+    fd = ::open(path.c_str(), O_RDWR | O_NOCTTY | O_CLOEXEC);
+    if (fd < 0) {
+      fmt::print(stderr, "串口加锁失败: 无法打开 {}: {}\n", path, std::strerror(errno));
+      return false;
+    }
+    if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+      const int err = errno;
+      ::close(fd);
+      fd = -1;
+      if (err == EWOULDBLOCK || err == EAGAIN) {
+        fmt::print(
+          stderr, "串口 {} 已被另一个进程占用（自瞄程序或其他串口工具正在运行），退出\n", path);
+      } else {
+        fmt::print(stderr, "串口 {} 加锁失败: {}\n", path, std::strerror(err));
+      }
+      return false;
+    }
+    return true;
+  }
+};
 
 struct Options
 {
@@ -282,6 +325,12 @@ int main(int argc, char ** argv)
     serial.open();
   } catch (const std::exception & e) {
     fmt::print(stderr, "打开串口失败 {}: {}\n", opts.port, e.what());
+    return 1;
+  }
+
+  PortLock port_lock;
+  if (!port_lock.acquire(opts.port)) {
+    serial.close();
     return 1;
   }
 

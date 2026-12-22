@@ -28,6 +28,7 @@ struct Plan
   float pitch;
   float pitch_vel;
   float pitch_acc;
+  bool center_aim;  // 是否处于高速自转“瞄准旋转中心”模式（仅调试/监控用）
 };
 
 class Planner
@@ -44,6 +45,11 @@ private:
   double pitch_offset_;
   double fire_thresh_;
   double low_speed_delay_time_, high_speed_delay_time_, decision_speed_;
+  // 高速自转目标（小陀螺）策略：|w| 超过阈值时瞄准旋转中心，
+  // 并在某块装甲板预测方位与规划朝向重合时开火，避免云台随装甲板
+  // 切换左右快速摆动。spin_center_speed_ <= 0 时关闭该策略。
+  double spin_center_speed_ = 0.0;
+  double spin_fire_thresh_ = 0.045;
 
   TinySolver * yaw_solver_;
   TinySolver * pitch_solver_;
@@ -52,7 +58,10 @@ private:
   void setup_pitch_solver(const std::string & config_path);
 
   Eigen::Matrix<double, 2, 1> aim(const Target & target, double bullet_speed);
-  Trajectory get_trajectory(Target & target, double yaw0, double bullet_speed);
+  Eigen::Matrix<double, 2, 1> aim_center(const Target & target, double bullet_speed) const;
+  Trajectory get_trajectory(
+    Target & target, double yaw0, double bullet_speed, bool aim_at_center = false,
+    Eigen::Vector2d * armor_aim_at_fire = nullptr);
 };
 
 }  // namespace auto_aim

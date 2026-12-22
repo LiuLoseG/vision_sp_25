@@ -2,6 +2,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <fstream>
 #include <nlohmann/json.hpp>
 #include <opencv2/opencv.hpp>
 #include <thread>
@@ -63,6 +65,12 @@ int main(int argc, char * argv[])
     auto t0 = std::chrono::steady_clock::now();
     uint16_t last_bullet_count = 0;
     bool last_control = false;
+    std::ofstream csv;
+    if (const char * path = std::getenv("SP_MON_CSV")) {
+      csv.open(path);
+      if (csv)
+        tools::logger()->info("[Monitor] 记录 MPC 输出到 {}", path);
+    }
 
     while (!quit) {
       auto target = target_queue.front();
@@ -107,11 +115,22 @@ int main(int argc, char * argv[])
       data["plan_pitch_acc"] = plan.pitch_acc;
 
       data["fire"] = plan.fire ? 1 : 0;
+      data["center_aim"] = plan.center_aim ? 1 : 0;
       data["fired"] = fired ? 1 : 0;
 
       if (target.has_value()) {
         data["target_z"] = target->ekf_x()[4];   //z
         data["target_vz"] = target->ekf_x()[5];  //vz
+        const auto x = target->ekf_x();
+        data["target_x"] = x[0];
+        data["target_vx"] = x[1];
+        data["target_y"] = x[2];
+        data["target_vy"] = x[3];
+        data["target_a"] = x[6];
+        data["target_r"] = x[8];
+        data["target_l"] = x[9];
+        data["target_h"] = x[10];
+        data["last_id"] = target->last_id;
       }
 
       if (target.has_value()) {
@@ -121,6 +140,7 @@ int main(int argc, char * argv[])
       }
 
       plotter.plot(data);
+      if (csv.is_open()) csv << data.dump() << '\n';
 
       std::this_thread::sleep_for(10ms);
     }

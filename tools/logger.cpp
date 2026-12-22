@@ -1,5 +1,7 @@
 #include "logger.hpp"
 
+#include <unistd.h>
+
 #include <fmt/chrono.h>
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
@@ -14,7 +16,10 @@ std::shared_ptr<spdlog::logger> logger_ = nullptr;
 
 void set_logger()
 {
-  auto file_name = fmt::format("logs/{:%Y-%m-%d_%H-%M-%S}.log", std::chrono::system_clock::now());
+  // 带上 PID：同一秒内启动的两个进程不会再写同一个文件互相覆盖
+  auto file_name = fmt::format(
+    "logs/{:%Y-%m-%d_%H-%M-%S}_{}.log", std::chrono::system_clock::now(),
+    static_cast<long>(::getpid()));
   auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(file_name, true);
   file_sink->set_level(spdlog::level::debug);
 

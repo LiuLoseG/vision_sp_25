@@ -11,7 +11,7 @@
 #    对这台 irayple 相机重新标定后替换，不要照抄 hikrobot 或其它车的标定结果。
 # 3. com_port 按车上云台串口修改；yaw_offset / pitch_offset 等上实车后再调。
 
-enemy_color: "red"
+enemy_color: "blue"
 
 #####-----神经网络参数-----#####
 yolo_name: yolov5
@@ -20,9 +20,15 @@ yolo11_model_path: assets/yolo11.xml
 yolov8_model_path: assets/yolov8.xml
 yolov5_model_path: assets/yolov5.xml
 device: CPU
-min_confidence: 0.8
+# 实测（2026-12-19 下位机/Ozone 数据 + 日志）检测框间歇性丢失、日志大量
+# detecting -> lost，且编号/大小分类在低照度下不稳定：适当放宽置信度门槛，
+# 由 Tracker 的 min_detect_count + max_detect_miss_count 做时间确认来抑制误检。
+# 蓝方装甲板在当前曝光/距离下 YOLO objectness 只有约 0.40~0.60，原 0.65/0.55
+# 会把绝大多数帧过滤掉；降到 0.35，由几何校验 + 像素颜色校验 + Tracker 确认
+# 做后级过滤。
+min_confidence: 0.35
 use_traditional: true
-score_threshold: 0.5
+score_threshold: 0.35
 
 #####-----ROI-----#####
 roi:
@@ -37,11 +43,11 @@ threshold: 150
 max_angle_error: 45 # degree
 min_lightbar_ratio: 1.5
 max_lightbar_ratio: 20
-min_lightbar_length: 8
-min_armor_ratio: 1
-max_armor_ratio: 5
-max_side_ratio: 1.5
-max_rectangular_error: 25 # degree
+min_lightbar_length: 5
+min_armor_ratio: 0.6
+max_armor_ratio: 6
+max_side_ratio: 2
+max_rectangular_error: 35 # degree
 # 实车灯条过曝/光晕明显：用灰度二值化（不要 max 通道，否则红/蓝光晕会并成一块导致长宽比不够）
 lightbar_use_max_channel: false
 # 颜色掩码：只保留目标颜色通道的亮像素（红方 R>threshold 且 R-B>color_diff），
@@ -50,9 +56,17 @@ lightbar_color_mask: true
 lightbar_color_diff: 40
 lightbar_color_mask_keep_white: false
 lightbar_strict_color: false
-# 若确定图案分类器（assets/tiny_resnet.onnx）对当前装甲板置信度不足、只要求检测框，
-# 可改为 true（编号统一按 three/small 显示）
-relax_type_check: false
+# 当前 iRAYPLE 相机画面偏暗，YOLO 的编号/大小分类抖动会让 Tracker 的
+# name/type 精确匹配失败（表现为 tracking -> temp_lost、detecting -> lost 频繁
+# 抖动），这里先关闭编号校验（统一按 three/small 处理），只要求检测到装甲板；
+# 标定/补光后再改回 false 以启用编号识别。
+relax_type_check: true
+# 编号头经常把普通装甲判成 outpost/base，导致 Tracker 按前哨站参数/名字匹配失败，
+# 这里在放宽模式下统一强制为步兵小装甲（three/small），保证 name/type 稳定。
+relax_force_infantry: true
+# 用图像像素颜色校验红/蓝：白/灰物体误检（暗场常见）直接丢弃，同时纠正网络颜色头
+# 把红/蓝判反的情况。注意 enemy_color 仍必须与实际目标颜色一致（红方 red / 蓝方 blue）。
+pixel_color_check: true
 
 #####-----iRAYPLE A3138CG000 相机-----#####
 camera_name: "irayple"
@@ -63,9 +77,22 @@ serial: "DG00851DAK00052"
 frame_rate: 92.0 # 千兆网口上限 92fps（实测约 86fps）；若丢包可降到 80
 
 #####-----tracker参数-----#####
-min_detect_count: 5
-max_temp_lost_count: 15
+# 检测有间歇性漏帧时，5 帧连续命中几乎无法达成（日志中 detecting -> lost 大量
+# 出现），改为 3 帧确认 + 允许确认期间最多 2 帧漏检。
+min_detect_count: 3
+max_detect_miss_count: 2
+# 帧计数在 30~90fps 下对应 0.3~0.8s，25 帧可跨过短暂遮挡/漏检又不至于过度外推。
+max_temp_lost_count: 25
 outpost_max_temp_lost_count: 75
+# 当前 PnP 观测噪声较大（占位内参/外参），关闭 CA 加速度状态并收紧 EKF 过程噪声：
+# 默认 100/400/200 + CA 会让速度/角速度 w/加速度随机游走，导致预测装甲板和红框
+# 快速摆动、重捕后收敛很慢。
+ekf_ca: false
+ekf_acc_var: 1
+ekf_omega_acc_var: 0.5
+ekf_jerk_var: 20
+# 允许半径自适应（单板原地自转时 r→0，真实多板整车自转时 r→车体半径）
+ekf_radius_var: 0.04
 
 #####-----观测模型参数-----#####
 # pnp = 旧链路（每帧 solvePnP 后对位姿滤波）；uvl = 图像灯条 UVL 观测（无 PnP）
@@ -118,7 +145,7 @@ t_camera2gimbal: [0.0, 0.0, 0.0]
 #####-----gimbal参数-----#####
 # USB 虚拟串口使用 /dev/serial/by-id 稳定路径（当前 MC02 下位机为 STM32 VCP，
 # 对应 /dev/ttyACM1，避免与 CMSIS-DAP 的 /dev/ttyACM0 混淆）
-com_port: "/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_317836573233-if00"
+com_port: "/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_315736783233-if00"
 # 固定使用 mc02 协议（0x5A 帧头；mc02→pc cmd_id=0x01，pc→mc02 cmd_id=0x11）
 # USB 虚拟串口波特率通常不敏感；若为 USB-UART 请按实际波特率修改
 baudrate: 921600
@@ -129,9 +156,21 @@ baudrate: 921600
 #####-----planner（MPC）参数-----#####
 fire_thresh: 0.0035
 
-max_yaw_acc: 50
+# 1) 使用 TinyMPC 投影后的可行解输出；ADMM 迭代 50 次让加速度约束真正收敛
+#    （默认 10 次时 plan_yaw_acc 会超过 max_yaw_acc 1.2 倍左右）。
+# 2) 增大 R_yaw 让规划轨迹更平滑、减少高频加减速（原 R=1 时 plan_yaw_vel
+#    峰值达 4rad/s，云台跟不上，实际开枪时枪管滞后目标约 0.1rad）。
+# 3) 高速自转目标（小陀螺 |w| > spin_center_speed）改为瞄准旋转中心，
+#    仅在装甲板预测方位扫过瞄准线（误差 < spin_fire_thresh）时开火，
+#    避免云台随装甲板切换左右快速摆动；|w| 低于该阈值（本配置 3.0）时
+#    仍逐板跟踪最近装甲板，云台会随装甲板左右摆动。设为 0 可完全关闭中心瞄准。
+mpc_max_iter: 50
+spin_center_speed: 3.0
+spin_fire_thresh: 0.06
+
+max_yaw_acc: 20
 Q_yaw: [9.0e+6, 0]
-R_yaw: [1]
+R_yaw: [100]
 
 max_pitch_acc: 100
 Q_pitch: [9.0e+6, 0]

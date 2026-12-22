@@ -2,6 +2,9 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <tuple>
 
 #include "tools/logger.hpp"
@@ -12,6 +15,7 @@ namespace auto_aim
 Tracker::Tracker(const std::string & config_path, Solver & solver)
 : solver_{solver},
   detect_count_(0),
+  detect_miss_count_(0),
   temp_lost_count_(0),
   state_{"lost"},
   pre_state_{"lost"},
@@ -21,6 +25,8 @@ Tracker::Tracker(const std::string & config_path, Solver & solver)
   auto yaml = YAML::LoadFile(config_path);
   enemy_color_ = (yaml["enemy_color"].as<std::string>() == "red") ? Color::red : Color::blue;
   min_detect_count_ = yaml["min_detect_count"].as<int>();
+  if (yaml["max_detect_miss_count"])
+    max_detect_miss_count_ = yaml["max_detect_miss_count"].as<int>();
   max_temp_lost_count_ = yaml["max_temp_lost_count"].as<int>();
   outpost_max_temp_lost_count_ = yaml["outpost_max_temp_lost_count"].as<int>();
   normal_temp_lost_count_ = max_temp_lost_count_;
@@ -29,6 +35,7 @@ Tracker::Tracker(const std::string & config_path, Solver & solver)
   if (yaml["ekf_omega_acc_var"]) omega_acc_var_ = yaml["ekf_omega_acc_var"].as<double>();
   if (yaml["ekf_ca"]) use_ca_ = yaml["ekf_ca"].as<bool>();
   if (yaml["ekf_jerk_var"]) jerk_var_ = yaml["ekf_jerk_var"].as<double>();
+  if (yaml["ekf_radius_var"]) radius_var_ = yaml["ekf_radius_var"].as<double>();
   if (yaml["image_center"] && yaml["image_center"].IsSequence() &&
       yaml["image_center"].size() == 2) {
     image_center_ = cv::Point2f(
@@ -86,7 +93,10 @@ std::list<Target> Tracker::track(
   last_timestamp_ = t;
 
   // 时间间隔过长，说明可能发生了相机离线
-  if (state_ != "lost" && dt > 0.1) {
+  // 30fps 主循环偶尔渲染/推理抖动到 ~100ms，阈值卡 0.1s 会把正常跟踪强行复位成
+  // lost 并在重捕时引入 PnP 初始跳变，这里放宽到 0.25s。
+  constexpr double MAX_FRAME_GAP = 0.25;
+  if (state_ != "lost" && dt > MAX_FRAME_GAP) {
     tools::logger()->warn("[Tracker] Large dt: {:.3f}s", dt);
     state_ = "lost";
   }
@@ -139,7 +149,9 @@ std::list<Target> Tracker::track(
     return {};
   }
 
-  if (state_ == "lost") return {};
+  // detecting 仅表示“正在确认目标”，未达到 min_detect_count 前不对外输出，
+  // 避免单帧检测抖动直接产生控制脉冲（下位机会在 PC 目标与当前角之间反复跳变）。
+  if (state_ == "lost" || state_ == "detecting") return {};
 
   std::list<Target> targets = {target_};
   return targets;
@@ -159,7 +171,8 @@ std::tuple<omniperception::DetectionResult, std::list<Target>> Tracker::track(
   last_timestamp_ = t;
 
   // 时间间隔过长，说明可能发生了相机离线
-  if (state_ != "lost" && dt > 0.1) {
+  constexpr double MAX_FRAME_GAP = 0.25;
+  if (state_ != "lost" && dt > MAX_FRAME_GAP) {
     tools::logger()->warn("[Tracker] Large dt: {:.3f}s", dt);
     state_ = "lost";
   }
@@ -233,15 +246,22 @@ void Tracker::state_machine(bool found)
 
     state_ = "detecting";
     detect_count_ = 1;
+    detect_miss_count_ = 0;
   }
 
   else if (state_ == "detecting") {
     if (found) {
       detect_count_++;
+      detect_miss_count_ = 0;
       if (detect_count_ >= min_detect_count_) state_ = "tracking";
     } else {
-      detect_count_ = 0;
-      state_ = "lost";
+      detect_miss_count_++;
+      // 允许确认期间少量漏检（max_detect_miss_count_=0 时与旧逻辑一致）
+      if (detect_miss_count_ > max_detect_miss_count_) {
+        detect_count_ = 0;
+        detect_miss_count_ = 0;
+        state_ = "lost";
+      }
     }
   }
 
@@ -255,6 +275,8 @@ void Tracker::state_machine(bool found)
   else if (state_ == "switching") {
     if (found) {
       state_ = "detecting";
+      detect_count_ = 1;
+      detect_miss_count_ = 0;
     } else {
       temp_lost_count_++;
       if (temp_lost_count_ > 200) state_ = "lost";
@@ -296,13 +318,26 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
     solver_.solve(armor);
   }
 
+  // PnP 离群保护：距离/高度明显异常的观测不建立轨迹，避免首帧就把 EKF 拉飞
+  {
+    const auto & xyz = armor.xyz_in_world;
+    const double dist = xyz.norm();
+    if (
+      !xyz.allFinite() || !std::isfinite(armor.ypr_in_world[0]) || dist < 0.3 || dist > 15.0 ||
+      std::abs(xyz.z()) > 3.0) {
+      tools::logger()->debug("[Tracker] 观测距离/高度异常，跳过本帧 (dist={:.2f} z={:.2f})", dist,
+        xyz.z());
+      return false;
+    }
+  }
+
   // 根据兵种优化初始化参数
   auto is_balance = (armor.type == ArmorType::big) &&
                     (armor.name == ArmorName::three || armor.name == ArmorName::four ||
                      armor.name == ArmorName::five);
 
   if (is_balance) {
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1e-3, 1e-3, 1e-3, 4, 4}};
+    Eigen::VectorXd P0_dig{{1, 1, 1, 1, 1, 1, 0.4, 9.0, radius_var_, 1e-3, 1e-3, 4, 4}};
     target_ = Target(armor, t, 0.2, 2, P0_dig);
   }
 
@@ -319,7 +354,10 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
   else {
     // 半径/高度先验必须很紧：UVL 观测在单装甲可见时对 r/l/h 几乎无信息，
     // 先验给 1（=1m 方差）会让首帧残差直接把 r 推到负值，整车几何崩掉。
-    Eigen::VectorXd P0_dig{{1, 64, 1, 64, 1, 64, 0.4, 100, 1e-3, 1e-3, 1e-3, 4, 4}};
+    // 初始线速度方差不宜过大：PnP 噪声下会立刻估出几 m/s 的假速度，
+    // 短暂丢检时预测位置飞走，重捕后目标/红框大幅摆动；
+    // 初始角速度方差放大，让自转目标（小陀螺 w≈2~6rad/s）在 0.3s 内收敛。
+    Eigen::VectorXd P0_dig{{1, 1, 1, 1, 1, 1, 0.4, 9.0, radius_var_, 1e-3, 1e-3, 4, 4}};
     target_ = Target(armor, t, 0.2, 4, P0_dig);
   }
 
@@ -361,13 +399,63 @@ bool Tracker::update_target(std::list<Armor> & armors, std::chrono::steady_clock
 
   if (found_count == 0) return false;
 
-  for (auto & armor : armors) {
+  int updated_count = 0;
+  // 逆序更新：armors 已按“离图像中心由近到远”排序，最后更新离中心最近的装甲板，
+  // 这样 Target::last_id 会停在当前正对相机的主装甲板上（多块装甲板同时可见时，
+  // 避免 Planner 瞄准到最后一帧处理的侧/后方装甲板导致瞄准点左右跳）。
+  for (auto it = armors.rbegin(); it != armors.rend(); ++it) {
+    auto & armor = *it;
     if (armor.name != target_.name || armor.type != target_.armor_type) continue;
-    solver_.solve(armor);
+
+    // 用预测的各装甲板在图像上的位置找到最可能是哪一块，把它的 yaw 作为时间先验
+    auto yaw_hint = std::numeric_limits<double>::quiet_NaN();
+    double best_px_dist = 1e9;
+    for (const auto & xyza : target_.armor_xyza_list()) {
+      auto image_points = solver_.reproject_armor(
+        xyza.head<3>(), xyza[3], target_.armor_type, target_.name);
+      if (image_points.size() != 4) continue;
+      cv::Point2f c(0, 0);
+      for (const auto & p : image_points) c += p;
+      c *= 0.25f;
+      const double d = cv::norm(c - armor.center);
+      if (std::isfinite(d) && d < best_px_dist) {
+        best_px_dist = d;
+        yaw_hint = xyza[3];
+      }
+    }
+
+    solver_.solve(armor, yaw_hint);
+
+    // PnP 离群保护：距离/高度明显异常的观测不送入 EKF，避免 target 状态被拉飞
+    const auto & xyz = armor.xyz_in_world;
+    const double dist = xyz.norm();
+    if (
+      !xyz.allFinite() || !std::isfinite(armor.ypr_in_world[0]) || dist < 0.3 || dist > 15.0 ||
+      std::abs(xyz.z()) > 3.0) {
+      continue;
+    }
+
+    if (std::getenv("SP_TRACK_DEBUG") != nullptr) {
+      tools::logger()->info(
+        "[TrackDbg] ypr=({:.3f},{:.3f},{:.3f}) ypd=({:.3f},{:.3f},{:.3f}) hint={:.3f} "
+        "pts={}",
+        armor.ypr_in_world[0], armor.ypr_in_world[1], armor.ypr_in_world[2],
+        armor.ypd_in_world[0], armor.ypd_in_world[1], armor.ypd_in_world[2], yaw_hint,
+        armor.points.size());
+    }
+
     target_.update(armor);
+    if (std::getenv("SP_TRACK_DEBUG") != nullptr) {
+      const auto & x = target_.ekf_x();
+      tools::logger()->info(
+        "[TrackDbg] id={} a={:.3f} w={:.2f} r={:.3f} x={:.2f} y={:.2f} z={:.2f} vx={:.2f} "
+        "vy={:.2f}",
+        target_.last_id, x[6], x[7], x[8], x[0], x[2], x[4], x[1], x[3]);
+    }
+    ++updated_count;
   }
 
-  return true;
+  return updated_count > 0;
 }
 
 }  // namespace auto_aim

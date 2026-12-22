@@ -168,8 +168,9 @@ void Target::predict(double dt)
 
 void Target::clamp_state()
 {
-  // 半径：物理上 5cm~50cm（前哨站固定 0.2765，基地 0.3205）
-  constexpr double MIN_R = 0.05;
+  // 半径：物理上 0~50cm（前哨站/基地固定较大半径；普通目标允许缩到 0：
+  // 单块静止装甲板原地自转时，正确模型是 r=0，否则中心会绕着装甲板转圈）。
+  const double MIN_R = (name == ArmorName::outpost || name == ArmorName::base) ? 0.05 : 0.0;
   constexpr double MAX_R = 0.5;
   ekf_.x[8] = std::clamp(ekf_.x[8], MIN_R, MAX_R);
   // l = r2 - r1：保证 r2 = r + l 也在合法区间
@@ -242,9 +243,12 @@ void Target::update_ypda(const Armor & armor, int id)
   // Eigen::VectorXd R_dig{{4e-3, 4e-3, 1, 9e-2}};
   auto center_yaw = std::atan2(armor.xyz_in_world[1], armor.xyz_in_world[0]);
   auto delta_angle = tools::limit_rad(armor.ypr_in_world[0] - center_yaw);
-  Eigen::VectorXd R_dig{
-    {4e-3, 4e-3, log(std::abs(delta_angle) + 1) + 1,
-     log(std::abs(armor.ypd_in_world[2]) + 1) / 200 + 9e-2}};
+  // 观测 z = {yaw, pitch, distance, armor_yaw}。原实现距离方差取 log(|delta|+1)+1
+  // (≈1~2 m²)，几乎放弃 PnP 测距，中心位置/半径在自转目标上容易漂移；姿态角方差
+  // 反而只有 ~0.09 rad²。这里按实测 PnP 噪声收紧距离方差，并让姿态角噪声随斜视
+  // 角增大，兼顾角速度收敛与斜视时的鲁莽翻转。
+  const double angle_var = std::clamp(0.04 + 0.2 * delta_angle * delta_angle, 0.04, 0.4);
+  Eigen::VectorXd R_dig{{4e-3, 4e-3, 0.04, angle_var}};
 
   //测量过程噪声偏差的方差
   Eigen::MatrixXd R = R_dig.asDiagonal();
@@ -431,12 +435,18 @@ std::vector<Eigen::Vector4d> Target::armor_xyza_list() const
 
 bool Target::diverged() const
 {
-  auto r_ok = ekf_.x[8] > 0.05 && ekf_.x[8] < 0.5;
-  auto l_ok = ekf_.x[8] + ekf_.x[9] > 0.05 && ekf_.x[8] + ekf_.x[9] < 0.5;
+  if (!ekf_.x.allFinite()) return true;
+  // clamp_state 会把 r、r+l 限幅到合法区间，这里必须用闭区间判断，否则状态
+  // 一到限幅边界就会误报发散导致 Tracker 清状态重捕。
+  const double min_r = (name == ArmorName::outpost || name == ArmorName::base) ? 0.05 : 0.0;
+  auto r = ekf_.x[8];
+  auto r2 = ekf_.x[8] + ekf_.x[9];
+  auto r_ok = r >= min_r && r <= 0.5;
+  auto l_ok = r2 >= min_r && r2 <= 0.5;
 
   if (r_ok && l_ok) return false;
 
-  tools::logger()->debug("[Target] r={:.3f}, l={:.3f}", ekf_.x[8], ekf_.x[9]);
+  tools::logger()->debug("[Target] r={:.3f}, l={:.3f}", r, ekf_.x[9]);
   return true;
 }
 

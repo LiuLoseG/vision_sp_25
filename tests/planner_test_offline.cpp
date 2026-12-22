@@ -1,4 +1,6 @@
 #include <chrono>
+#include <cstdlib>
+#include <fstream>
 #include <nlohmann/json.hpp>
 #include <opencv2/opencv.hpp>
 #include <thread>
@@ -35,6 +37,8 @@ int main(int argc, char * argv[])
   auto_aim::Target target(d, w, 0.2, 0.1);
 
   auto t0 = std::chrono::steady_clock::now();
+  std::ofstream csv;
+  if (const char * path = std::getenv("SP_MON_CSV")) csv.open(path);
 
   while (!exiter.exit()) {
     target.predict(0.01);
@@ -56,6 +60,7 @@ int main(int argc, char * argv[])
     data["plan_pitch_acc"] = plan.pitch_acc;
 
     plotter.plot(data);
+    if (csv.is_open()) csv << data.dump() << '\n';
 
     std::this_thread::sleep_for(10ms);
   }

@@ -70,6 +70,13 @@ private:
 
   void read_thread();
   void reconnect();
+  bool acquire_port_lock();
+  void release_port_lock();
+
+  // flock 独占锁 fd，防止两个实例同时读同一个串口 tty
+  int port_lock_fd_ = -1;
+  // 串口写失败日志计数（避免断线时每帧刷 warn）
+  int tx_error_count_ = 0;
 };
 
 }  // namespace io

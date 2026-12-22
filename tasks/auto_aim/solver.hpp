@@ -3,6 +3,7 @@
 
 #include <Eigen/Dense>  // 必须在opencv2/core/eigen.hpp上面
 #include <Eigen/Geometry>
+#include <limits>
 #include <opencv2/core/eigen.hpp>
 
 #include "armor.hpp"
@@ -27,7 +28,10 @@ public:
   const cv::Mat & distort_coeffs() const { return distort_coeffs_; }
 
   // 常规观测：单帧 solvePnP + yaw 搜索
-  void solve(Armor & armor) const;
+  // yaw_hint: 上一帧/预测的装甲法向 yaw（世界系 rad）；传入后可避免正面观察时
+  // 两个镜像 yaw 解因重投影误差几乎相等而逐帧翻转。不传则使用 PnP 原始 yaw。
+  void solve(
+    Armor & armor, double yaw_hint = std::numeric_limits<double>::quiet_NaN()) const;
 
   // UVL 观测链的初始化：完全不调用 solvePnP，
   // 用灯条像素长度给出单目距离，再对装甲板 yaw 做一维重投影搜索；
@@ -50,7 +54,7 @@ private:
   Eigen::Vector3d t_camera2gimbal_;
   Eigen::Matrix3d R_gimbal2world_;
 
-  void optimize_yaw(Armor & armor) const;
+  void optimize_yaw(Armor & armor, double yaw_hint) const;
 
   double armor_reprojection_error(const Armor & armor, double yaw, const double & inclined) const;
   double SJTU_cost(

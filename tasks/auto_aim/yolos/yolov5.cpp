@@ -1,5 +1,7 @@
 #include "yolov5.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <fmt/chrono.h>
 #include <yaml-cpp/yaml.h>
 
@@ -27,6 +29,15 @@ YOLOV5::YOLOV5(const std::string & config_path, bool debug)
   use_roi_ = yaml["use_roi"].as<bool>();
   use_traditional_ = yaml["use_traditional"].as<bool>();
   if (yaml["relax_type_check"]) relax_type_check_ = yaml["relax_type_check"].as<bool>();
+  if (yaml["relax_force_infantry"]) relax_force_infantry_ = yaml["relax_force_infantry"].as<bool>();
+  if (yaml["pixel_color_check"]) pixel_color_check_ = yaml["pixel_color_check"].as<bool>();
+  if (yaml["min_armor_ratio"]) min_armor_ratio_ = yaml["min_armor_ratio"].as<double>();
+  if (yaml["max_armor_ratio"]) max_armor_ratio_ = yaml["max_armor_ratio"].as<double>();
+  if (yaml["max_side_ratio"]) max_side_ratio_ = yaml["max_side_ratio"].as<double>();
+  if (yaml["max_rectangular_error"])
+    max_rectangular_error_ = yaml["max_rectangular_error"].as<double>() / 57.3;
+  if (yaml["min_lightbar_length"])
+    min_lightbar_length_ = yaml["min_lightbar_length"].as<double>();
   if (yaml["score_threshold"]) score_threshold_ = yaml["score_threshold"].as<float>();
   roi_ = cv::Rect(x, y, width, height);
   offset_ = cv::Point2f(x, y);
@@ -189,30 +200,86 @@ std::list<Armor> YOLOV5::parse(
   }
 
   tmp_img_ = bgr_img;
+  const bool yolo_dbg = std::getenv("SP_YOLO_DEBUG") != nullptr;
+  if (yolo_dbg) {
+    for (const auto & a : armors) {
+      tools::logger()->info(
+        "[YOLO] raw conf={:.2f} color={} name={} type={} ratio={:.2f} rect_err={:.1f}deg",
+        a.confidence, COLORS[a.color], ARMOR_NAMES[a.name], ARMOR_TYPES[a.type], a.ratio,
+        a.rectangular_error * 57.3);
+    }
+  }
   for (auto it = armors.begin(); it != armors.end();) {
     if (relax_type_check_) {
-      // 放宽模式：只要求是装甲板且置信度足够，不信任网络给出的编号/大小。
-      if (it->name == ArmorName::not_armor || it->confidence <= min_confidence_) {
+      // 放宽模式：只要求置信度足够，不信任网络给出的编号/大小（包括编号头的
+      // not_armor），避免低照度下编号分类抖动把真实装甲板误删。
+      if (it->confidence <= min_confidence_) {
+        if (yolo_dbg)
+          tools::logger()->info("[YOLO] drop low_conf conf={:.2f}", it->confidence);
         it = armors.erase(it);
         continue;
       }
     } else {
       if (!check_name(*it)) {
+        if (yolo_dbg)
+          tools::logger()->info(
+            "[YOLO] drop check_name conf={:.2f} name={}", it->confidence,
+            ARMOR_NAMES[it->name]);
         it = armors.erase(it);
         continue;
       }
 
       if (!check_type(*it)) {
+        if (yolo_dbg)
+          tools::logger()->info(
+            "[YOLO] drop check_type name={} type={}", ARMOR_NAMES[it->name],
+            ARMOR_TYPES[it->type]);
         it = armors.erase(it);
         continue;
       }
     }
-    // 使用传统方法二次矫正角点
+    // YOLO 关键点退化（如截图里贴边的竖长条误检）直接过滤，避免 PnP 解算发散
+    if (!check_geometry(*it)) {
+      if (yolo_dbg) {
+        const auto & p = it->points;
+        tools::logger()->info(
+          "[YOLO] drop geometry conf={:.2f} Lh={:.1f} Rh={:.1f} Tw={:.1f} Bw={:.1f} "
+          "ratio={:.2f} rect={:.1f}deg",
+          it->confidence, cv::norm(p[0] - p[3]), cv::norm(p[1] - p[2]), cv::norm(p[0] - p[1]),
+          cv::norm(p[3] - p[2]), it->ratio, it->rectangular_error * 57.3);
+      }
+      it = armors.erase(it);
+      continue;
+    }
+    // 使用传统方法二次矫正角点；若矫正后几何反而变差（选错灯条等），
+    // 回退到 YOLO 原始关键点，而不是把整块有效装甲板删掉。
+    const std::vector<cv::Point2f> yolo_points = it->points;
     if (use_traditional_) detector_.detect(*it, bgr_img);
+    if (!check_geometry(*it)) {
+      if (yolo_dbg) tools::logger()->info("[YOLO] traditional refine invalid, fallback");
+      it->points = yolo_points;
+    }
+
+    // 像素级颜色校验：丢弃白/灰误检，并用真实像素颜色修正网络颜色头
+    if (pixel_color_check_) {
+      const auto color = get_pixel_color(bgr_img, *it);
+      if (yolo_dbg) {
+        tools::logger()->info(
+          "[YOLO] pixel_color={} net_color={} conf={:.2f}", COLORS[color], COLORS[it->color],
+          it->confidence);
+      }
+      if (color == Color::extinguish) {
+        if (yolo_dbg) tools::logger()->info("[YOLO] drop pixel_color extinguish");
+        it = armors.erase(it);
+        continue;
+      }
+      it->color = color;
+    }
 
     if (relax_type_check_) {
-      // 编号统一成普通步兵；前哨站/基地保留编号，避免被误当成普通目标
-      if (it->name != ArmorName::outpost && it->name != ArmorName::base) {
+      if (relax_force_infantry_ ||
+          (it->name != ArmorName::outpost && it->name != ArmorName::base)) {
+        // 编号/兵种分类不可信：统一成普通步兵小装甲，避免编号跳变导致跟踪丢失
         it->name = ArmorName::three;
         it->type = ArmorType::small;
       }
@@ -249,6 +316,119 @@ bool YOLOV5::check_type(const Armor & armor) const
   // if (!name_ok) save(armor);
 
   return name_ok;
+}
+
+bool YOLOV5::check_geometry(const Armor & armor) const
+{
+  if (armor.points.size() != 4) return false;
+  const auto & p = armor.points;
+
+  // YOLO 关键点顺序（Armor 构造函数约定）：p0=左上, p1=右上, p2=右下, p3=左下
+  const double left_h = cv::norm(p[0] - p[3]);
+  const double right_h = cv::norm(p[1] - p[2]);
+  const double top_w = cv::norm(p[0] - p[1]);
+  const double bottom_w = cv::norm(p[3] - p[2]);
+  const double min_side = std::min(left_h, right_h);
+  const double max_side = std::max(left_h, right_h);
+  const double max_w = std::max(top_w, bottom_w);
+
+  if (min_side < 1e-3 || max_side < min_lightbar_length_ || max_w < 1e-3) return false;
+
+  // 装甲板宽/灯条高：小装甲约 2.4、大装甲约 4.1；竖长条误检会 < 1
+  const double ratio = max_w / max_side;
+  if (ratio < min_armor_ratio_ || ratio > max_armor_ratio_) return false;
+  if (max_side / min_side > max_side_ratio_) return false;
+
+  const auto left_center = (p[0] + p[3]) / 2;
+  const auto right_center = (p[1] + p[2]) / 2;
+  const auto left2right = right_center - left_center;
+  const double roll = std::atan2(left2right.y, left2right.x);
+  const auto left_vec = p[3] - p[0];
+  const auto right_vec = p[2] - p[1];
+  const double err_l = std::abs(std::atan2(left_vec.y, left_vec.x) - roll - CV_PI / 2);
+  const double err_r = std::abs(std::atan2(right_vec.y, right_vec.x) - roll - CV_PI / 2);
+  if (std::max(err_l, err_r) > max_rectangular_error_) return false;
+
+  return true;
+}
+
+Color YOLOV5::get_pixel_color(const cv::Mat & bgr_img, const Armor & armor) const
+{
+  if (armor.points.size() != 4 || bgr_img.empty()) return Color::extinguish;
+
+  std::vector<cv::Point> poly(4);
+  for (int i = 0; i < 4; ++i)
+    poly[i] = cv::Point(cvRound(armor.points[i].x), cvRound(armor.points[i].y));
+
+  const cv::Rect bb = cv::boundingRect(poly) & cv::Rect(0, 0, bgr_img.cols, bgr_img.rows);
+  if (bb.width < 4 || bb.height < 4) return Color::extinguish;
+
+  const cv::Mat roi = bgr_img(bb);
+
+  // 装甲板左右两侧是灯条（p0-p3 左边，p1-p2 右边），只统计靠近这两条边的像素，
+  // 避免中间白色数字/板面反光把颜色均值冲淡导致蓝/红灯条被误判成 extinguish。
+  const auto dist_to_segment = [](const cv::Point2f & pt, const cv::Point2f & a,
+                                  const cv::Point2f & b) {
+    const cv::Point2f ab = b - a;
+    const cv::Point2f ap = pt - a;
+    const float denom = ab.dot(ab);
+    if (denom < 1e-6f) return cv::norm(ap);
+    const float t = std::clamp(ab.dot(ap) / denom, 0.0f, 1.0f);
+    return cv::norm(pt - (a + t * ab));
+  };
+
+  const double avg_w = 0.5 * (cv::norm(armor.points[0] - armor.points[1]) +
+                              cv::norm(armor.points[3] - armor.points[2]));
+  const double band = std::clamp(avg_w * 0.12, 3.0, 14.0);
+
+  auto is_near_lightbar = [&](int x, int y) {
+    // x, y 为 bb 内坐标，转回原图坐标计算到左右灯条边的距离
+    const cv::Point2f pt(static_cast<float>(x + bb.x), static_cast<float>(y + bb.y));
+    const double dl = dist_to_segment(pt, armor.points[0], armor.points[3]);
+    const double dr = dist_to_segment(pt, armor.points[1], armor.points[2]);
+    return std::min(dl, dr) <= band;
+  };
+
+  int max_bright = 0;
+  for (int y = 0; y < roi.rows; ++y) {
+    const auto * row = roi.ptr<cv::Vec3b>(y);
+    for (int x = 0; x < roi.cols; ++x) {
+      if (!is_near_lightbar(x, y)) continue;
+      max_bright = std::max({max_bright, int(row[x][0]), int(row[x][1]), int(row[x][2])});
+    }
+  }
+  if (max_bright < 30) return Color::extinguish;
+
+  // 只统计最亮的一部分灯条像素
+  const int bright_thresh = std::max(30, max_bright * 55 / 100);
+  double B = 0, G = 0, R = 0;
+  int n = 0;
+  for (int y = 0; y < roi.rows; ++y) {
+    const auto * row = roi.ptr<cv::Vec3b>(y);
+    for (int x = 0; x < roi.cols; ++x) {
+      if (!is_near_lightbar(x, y)) continue;
+      const auto v = row[x];
+      if (std::max({int(v[0]), int(v[1]), int(v[2])}) < bright_thresh) continue;
+      B += v[0];
+      G += v[1];
+      R += v[2];
+      ++n;
+    }
+  }
+  if (n == 0) return Color::extinguish;
+  B /= n;
+  G /= n;
+  R /= n;
+
+  if (std::getenv("SP_YOLO_DEBUG") != nullptr) {
+    tools::logger()->info(
+      "[YOLO] pixel sample B={:.0f} G={:.0f} R={:.0f} n={} max={} band={:.1f}", B, G, R, n,
+      max_bright, band);
+  }
+
+  if (R > 40 && R > 1.08 * B) return Color::red;
+  if (B > 40 && B > 1.08 * R) return Color::blue;
+  return Color::extinguish;
 }
 
 cv::Point2f YOLOV5::get_center_norm(const cv::Mat & bgr_img, const cv::Point2f & center) const

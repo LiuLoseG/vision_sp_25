@@ -60,33 +60,111 @@ cd /home/liu/vision_sp_25
 
 ## 4. iRAYPLE + MPC 自瞄启动
 
-配置：`configs/irayple_mpc.yaml`（iRAYPLE A3138CG000 + UVL 观测 + MPC 规划器，串口云台 `/dev/gimbal`，mc02 协议）。
+配置：`configs/irayple_mpc.yaml`（iRAYPLE A3138CG000 + MPC 规划器，串口云台为 STM32 USB 虚拟串口的 by-id 路径，mc02 协议）。
+
+> 当前 `configs/irayple_mpc.yaml` 里是 `observation: pnp`（临时）：相机内参/手眼外参仍是占位值，UVL 初始化四点误差约 35px，会被 Tracker 的 8px 门限拒绝，表现为“识别到目标但不下发控制数据”。完成 `calibrate_camera` / `calibrate_handeye` 标定后可改回 `observation: uvl`。
+
+### 4.0 启动与关闭（完整版）
+
+**① 确认硬件在线**
 
 ```bash
 cd /home/liu/vision_sp_25
 
-# 首次使用先编译 MPC 程序
-cmake --build build --target standard_mpc auto_aim_debug_mpc -j8
+# MC02 下位机应为 STM32 Virtual COM Port（by-id 路径）
+ls -l /dev/serial/by-id/
+# 应看到：usb-STMicroelectronics_STM32_Virtual_ComPort_315736783233-if00 -> ../../ttyACM0
 
-# 确保没有其它程序占用相机，再启动自瞄
-pkill -INT -x camera_test
-pkill -INT -f 'build/camera_detect_test'
-
-# 实车自瞄（无窗口；Ctrl+C 退出）
-./build/standard_mpc configs/irayple_mpc.yaml
-
-# 调试版（额外显示 reprojection 重投影窗口：绿框=跟踪到的装甲，红框=MPC 本帧瞄准点；按 q 或 Ctrl+C 退出）
-# 注意：调试版同样会向云台发控制指令
-./build/auto_aim_debug_mpc configs/irayple_mpc.yaml
+# iRAYPLE 相机网卡应 LOWER_UP 且能 ping 通相机
+ip -br link show enx00e04c424d98
+ping -c 1 192.168.31.88
 ```
 
-- 红/蓝方：改配置里的 `enemy_color: "red"`（蓝方改 `"blue"`）
-- 串口云台设备：`com_port`（USB 虚拟串口一般为 `/dev/ttyACM0`，或 udev 别名 `/dev/gimbal`）、`baudrate: 921600`，按实车修改（协议固定为 mc02）
-- 开火阈值：MPC 程序用 `planner` 段的 `fire_thresh`（不是 `shooter` 段的容差）
-- 实车微调项：`yaw_offset`、`pitch_offset`、`decision_speed`、`high_speed_delay_time`、`low_speed_delay_time`
-- 相机参数：`camera_name: "irayple"`、`serial: "DG00851DAK00052"`、`exposure_ms: 10.0`、`gain: 3.0`、`frame_rate: 92.0`
+**② 编译（首次使用或改代码后）**
+
+```bash
+cmake --build build --target standard_mpc auto_aim_debug_mpc gimbal_mc02_comm_test -j8
+```
+
+**③ 清理占用相机/串口的旧进程（同一时刻只能运行一个相机程序）**
+
+```bash
+pkill -INT -f 'build/auto_aim_debug_mpc' 2>/dev/null || true
+pkill -INT -f 'build/standard_mpc' 2>/dev/null || true
+pkill -INT -f 'build/camera_detect_test' 2>/dev/null || true
+pkill -INT -x camera_test 2>/dev/null || true
+```
+
+**④ 启动自瞄（调试版：检测窗口 + 重投影窗口 + MC02 下发目标数据）**
+
+> ⚠️ **下面“后台启动”和“前台直接运行”二选一，不要两条都执行**：同一时刻跑两个实例会同时抢占同一个 MC02 串口和 iRAYPLE 相机，表现为 `[Gimbal] mc02 serial read failed: SerialException device reports readiness to read but returned no data (device disconnected?)` 疯狂刷屏、`[iRAYPLE] 未发现相机`。现在 `io::Gimbal` 已对串口加独占锁，重复启动的第二个实例会报“串口已被另一个进程占用”并直接退出。
+
+```bash
+# 后台启动（推荐；VS Code snap 终端也可用，避免 snap 环境污染 Qt 窗口）
+setsid -f env -i HOME="$HOME" USER="${USER:-liu}" PATH=/usr/bin:/bin \
+  DISPLAY="${DISPLAY:-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
+  XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" \
+  DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
+  XAUTHORITY="${XAUTHORITY:-}" \
+  QT_QPA_PLATFORM=xcb QT_FONT_DPI=96 QT_SCALE_FACTOR=1 \
+  QT_AUTO_SCREEN_SCALE_FACTOR=0 QT_ENABLE_HIGHDPI_SCALING=0 \
+  ./build/auto_aim_debug_mpc configs/irayple_mpc.yaml \
+  > /tmp/irayple_mpc_debug.log 2>&1 < /dev/null
+
+# 前台直接运行（Ctrl+C 退出；在普通 GNOME 终端下可直接用）
+env QT_QPA_PLATFORM=xcb QT_FONT_DPI=96 QT_SCALE_FACTOR=1 \
+  QT_AUTO_SCREEN_SCALE_FACTOR=0 QT_ENABLE_HIGHDPI_SCALING=0 \
+  ./build/auto_aim_debug_mpc configs/irayple_mpc.yaml
+```
+
+- 会打开两个 640×512 窗口，均已去掉 OpenCV Qt 工具栏/状态栏（避免高 DPI 下窗口被撑大、文字错乱）：
+  - `detection`：YOLO 检测框 + 识别标签（颜色/编号/大小/置信度）
+  - `reprojection`：跟踪到的装甲（绿框）+ MPC 本帧瞄准点（红框）
+- 调试版同样会通过 mc02 向云台发控制指令；**不要在车未做好安全准备时运行**。
+- 需要保存 MC02 原始收发数据时，在 `env -i` 的参数中追加 `MC02_DUMP_DIR=/tmp/mc02_run`（放在 `./build/auto_aim_debug_mpc` 之前），收发原始字节写入 `/tmp/mc02_run/rx.bin`、`tx.bin`。
+- 实车无窗口版（更快，不需要显示环境；同样会打开 mc02 下发）：
+  ```bash
+  setsid -f ./build/standard_mpc configs/irayple_mpc.yaml \
+    > /tmp/irayple_mpc.log 2>&1 < /dev/null
+  ```
+
+**⑤ 查看运行状态/日志**
+
+```bash
+pgrep -af 'build/auto_aim_debug_mpc' || echo stopped
+tail -f /tmp/irayple_mpc_debug.log      # 实车版看 /tmp/irayple_mpc.log
+```
+
+正常日志应出现：
+- `[Gimbal] protocol: mc02, port: /dev/serial/by-id/...`
+- `[iRAYPLE] 取流已启动`、`首帧: 1280x1024 BayerRG8`
+- 识别并确认目标：`[Tracker] state: ...`、`[AutoAim] 目标已确认，下发云台目标数据: yaw=... pitch=... fire=...`
+- 通讯单位：`yaw/pitch` 为 **rad**，`yaw_vel/pitch_vel` 为 **rad/s**，`yaw_acc/pitch_acc` 为 **rad/s²**（MC02 通讯与单片机内部均为 rad 制）。
+
+**⑥ 关闭**
+
+```bash
+# 调试版
+pkill -INT -f 'build/auto_aim_debug_mpc'
+# 实车版
+pkill -INT -f 'build/standard_mpc'
+
+# 等待 0.1~1s（相机正常停流）后确认已退出
+pgrep -af 'build/auto_aim_debug_mpc' || echo stopped
+```
+
+- 前台运行时也可以 `Ctrl+C`，或在 `reprojection` 窗口按 `q`。
+- **不要用 `kill -9`**，否则相机可能残留取流状态，下次启动需等约 1.6s 自动重连恢复。
+
+**⑦ 其它说明**
+
+- 红/蓝方：改配置里的 `enemy_color: "red"`（蓝方改 `"blue"`）；需与目标装甲颜色一致，否则 Tracker 会把其它颜色过滤掉（表现为识别到但不下发）。
+- 串口云台设备：`com_port` 当前为 `/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_315736783233-if00`（对应 `/dev/ttyACM0`，插拔或存在其它 ACM 设备时编号可能变化，优先用 by-id）；`baudrate: 921600`，协议固定为 mc02。
+- 开火阈值：MPC 程序用 `planner` 段的 `fire_thresh`（不是 `shooter` 段的容差）。
+- 实车微调项：`yaw_offset`、`pitch_offset`、`decision_speed`、`high_speed_delay_time`、`low_speed_delay_time`。
+- 相机参数：`camera_name: "irayple"`、`serial: "DG00851DAK00052"`、`exposure_ms: 10.0`、`gain: 3.0`、`frame_rate: 92.0`。
 - ⚠️ 标定：`camera_matrix` / `distort_coeffs` / `R_camera2gimbal` / `t_camera2gimbal` 目前是占位初值，
-  实车自瞄前必须用 `calibrate_camera` / `calibrate_handeye` 对 irayple 相机重新标定后替换
+  实车自瞄前必须用 `calibrate_camera` / `calibrate_handeye` 对 irayple 相机重新标定后替换；标定前 `observation` 保持 `pnp`，标定完成后可改回 `uvl`。
 
 ### 4.1 mc02 下位机通讯测试
 
@@ -99,7 +177,7 @@ cmake --build build --target gimbal_mc02_comm_test -j8
 安全测试（只接收，不下发任何控制指令，云台不动）：
 
 ```bash
-# 使用配置里的 com_port（当前为 /dev/gimbal）
+# 使用配置里的 com_port（当前为 STM32 VCP 的 by-id 路径）
 ./build/gimbal_mc02_comm_test --config=configs/irayple_mpc.yaml --duration=5
 
 # 或用实际串口覆盖配置
@@ -164,7 +242,7 @@ python3 scripts/mc02_parse.py /tmp/mc02_run/tx.bin --tx --csv /tmp/mc02_run/tx.c
 python3 scripts/mc02_parse.py /tmp/mc02_run/rx.bin --csv /tmp/mc02_run/rx.csv --stride 10
 ```
 
-> 注意：`configs/irayple_mpc.yaml` 的 `com_port` 目前是 `/dev/gimbal`，需按实车改为 `/dev/ttyACM1` 或稳定的 by-id 路径，否则自瞄程序无法打开下位机串口。
+> 注意：`configs/irayple_mpc.yaml` 的 `com_port` 当前是 `/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_315736783233-if00`；若换了下位机/串口，请按 `ls -l /dev/serial/by-id/` 的实际结果修改，不要写死 `/dev/ttyACM*`。
 
 
 ## 5. 后台静默运行（终端不刷屏）
@@ -180,7 +258,18 @@ setsid -f ./build/camera_test --config-path=configs/irayple.yaml --display \
 setsid -f ./build/camera_detect_test configs/irayple_armor.yaml \
   > /tmp/armor_detect.log 2>&1 < /dev/null
 
-# iRAYPLE + MPC 自瞄（无窗口；先确保没有其它程序占用相机）
+# iRAYPLE + MPC 自瞄调试版（检测窗口 + 重投影窗口；先确保没有其它程序占用相机）
+setsid -f env -i HOME="$HOME" USER="${USER:-liu}" PATH=/usr/bin:/bin \
+  DISPLAY="${DISPLAY:-}" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
+  XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" \
+  DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
+  XAUTHORITY="${XAUTHORITY:-}" \
+  QT_QPA_PLATFORM=xcb QT_FONT_DPI=96 QT_SCALE_FACTOR=1 \
+  QT_AUTO_SCREEN_SCALE_FACTOR=0 QT_ENABLE_HIGHDPI_SCALING=0 \
+  ./build/auto_aim_debug_mpc configs/irayple_mpc.yaml \
+  > /tmp/irayple_mpc_debug.log 2>&1 < /dev/null
+
+# iRAYPLE + MPC 实车自瞄（无窗口；先确保没有其它程序占用相机）
 setsid -f ./build/standard_mpc configs/irayple_mpc.yaml \
   > /tmp/irayple_mpc.log 2>&1 < /dev/null
 ```
@@ -190,7 +279,8 @@ setsid -f ./build/standard_mpc configs/irayple_mpc.yaml \
 ```bash
 tail -f /tmp/camera_display.log
 tail -f /tmp/armor_detect.log
-tail -f /tmp/irayple_mpc.log
+tail -f /tmp/irayple_mpc.log          # 实车自瞄
+tail -f /tmp/irayple_mpc_debug.log    # 调试版自瞄
 ```
 
 关闭后台画面/程序仍使用 `pkill -INT ...`：
@@ -207,11 +297,11 @@ pkill -INT -f 'build/standard_mpc'   # 关闭 MPC 自瞄（调试版为 build/au
 |---|---|---|
 | `configs/irayple.yaml` | 普通实时画面 | `exposure_ms: 50`、`gain: 3`、`frame_rate: 8` |
 | `configs/irayple_armor.yaml` | 装甲板识别/检测 | `exposure_ms: 30`、`gain: 1`、`frame_rate: 8` |
-| `configs/irayple_mpc.yaml` | iRAYPLE + MPC 自瞄（`standard_mpc` / `auto_aim_debug_mpc`） | `exposure_ms: 10`、`gain: 3`、`frame_rate: 92` |
+| `configs/irayple_mpc.yaml` | iRAYPLE + MPC 自瞄（`standard_mpc` / `auto_aim_debug_mpc`；标定前 `observation: pnp`） | `exposure_ms: 10`、`gain: 3`、`frame_rate: 92` |
 
 - 相机：iRAYPLE `MV-A3138CG000`，序列号 `DG00851DAK00052`，相机 IP `192.168.31.88`
-- 主机网卡：`enx00e07a10139a`，NetworkManager 连接 `irayple-cam`，静态 IP `192.168.31.100/24`
-- 当前使用的是 100Mb USB 转网口（RTL8152），全分辨率帧率上限约 8.65fps；换 USB3 千兆网卡后可提升到 60~85fps
+- 主机网卡：`enx00e04c424d98`（RTL8153 千兆 USB 网卡），NetworkManager 连接「有线连接 1」，静态 IP `192.168.31.100/24`
+- 千兆链路下实测 92fps 配置约 86fps（1280×1024 BayerRG8 约 0.9Gbps，接近千兆上限）
 
 ## 7. 仿真器（rm_aim_sim）开启与关闭
 

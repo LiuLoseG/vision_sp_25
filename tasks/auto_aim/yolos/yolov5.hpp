@@ -30,6 +30,17 @@ private:
   // 仿真/新场地：网络对编号的判别不可靠，开启后统一按普通步兵小装甲板处理，
   // 避免同一块装甲板在相邻帧被判成不同编号，导致跟踪器反复丢失目标。
   bool relax_type_check_ = false;
+  // 放宽模式下忽略前哨站/基地例外，全部强制按普通步兵小装甲处理（编号/兵种头不可信时用）
+  bool relax_force_infantry_ = false;
+  // 用图像像素颜色校验红/蓝，丢弃白/灰等误检，并修正网络颜色头误判
+  bool pixel_color_check_ = false;
+
+  // 装甲几何校验参数（与 Detector 的传统几何门限同一语义）
+  double min_armor_ratio_ = 1.0;
+  double max_armor_ratio_ = 5.0;
+  double max_side_ratio_ = 1.5;
+  double max_rectangular_error_ = 25.0 / 57.3;
+  double min_lightbar_length_ = 8.0;
 
   const int class_num_ = 13;
   const float nms_threshold_ = 0.3;
@@ -52,6 +63,8 @@ private:
 
   bool check_name(const Armor & armor) const;
   bool check_type(const Armor & armor) const;
+  bool check_geometry(const Armor & armor) const;
+  Color get_pixel_color(const cv::Mat & bgr_img, const Armor & armor) const;
 
   cv::Point2f get_center_norm(const cv::Mat & bgr_img, const cv::Point2f & center) const;
 
