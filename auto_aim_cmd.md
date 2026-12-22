@@ -58,11 +58,57 @@ cd /home/liu/vision_sp_25
   --image=/path/to/frame.png --output=/tmp/armor_detect_image.png
 ```
 
+## 3.5 iRAYPLE 相机内外参标定与测试（MC02）
+
+专用工具：
+- `capture_irayple`：iRAYPLE 相机采图；连接 MC02 时同时保存 `i.txt`（四元数 wxyz，来自 `io::Gimbal`，与自瞄运行时同一来源）；`--no-gimbal=true` 可只采图（仅内参）。
+- `calibrate_irayple`：离线标定，`--mode=intrinsics` / `handeye` / `robotworld`。
+- `calib_test_irayple`：在线/离线测试，`--mode=board`（内参圆点板重投影）/ `grid`（外参地面网格叠加）。
+- 配置：`configs/calibration_irayple.yaml`（已含标定板、相机、MC02、网格与占位内外参）。
+
+> 注意：OpenCV `CommandLineParser` 请使用 `--key=value`（或短名 `-x=value`）写法，例如 `--config-path=... --mode=intrinsics`；不要写成 `-c 路径` 的空格形式。
+
+```bash
+cd /home/liu/vision_sp_25
+cmake --build build --target capture_irayple calibrate_irayple calib_test_irayple -j8
+
+# ① 采内参图（可不接 MC02；若接 MC02 则会同时保存 txt，可用于外参）
+./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_calib --no-gimbal=true
+# 窗口内按 s 保存（必须识别到 10x7 圆点板），按 q / Esc 退出；建议 20~30 张多角度图
+
+# ② 内参标定（输出 camera_matrix / distort_coeffs，替换 calibration_irayple.yaml 与 irayple_mpc.yaml）
+./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_calib --mode=intrinsics
+
+# ③ 采外参数据（单独目录；必须连接 MC02，四元数与运行时同源；固定标定板只转云台 15~30 组，含 pitch 变化）
+./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_handeye
+
+# ④ 外参标定（手眼；或加 --mode=robotworld 同时输出标定板距离/偏角交叉验证）
+./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_handeye --mode=handeye
+# 把输出 R_gimbal2imubody / R_camera2gimbal / t_camera2gimbal 替换到配置中
+
+# ⑤ 内参测试（离线单图，不需要相机；也可不加 --image 打开实时相机测试）
+./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml \
+  --mode=board --image=assets/img_irayple_calib/1.jpg --output=/tmp/irayple_board_check.png
+./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=board
+
+# ⑥ 外参测试（需 MC02；网格应贴合真实地面/标定板；可用 --height/--grid-num/--grid-size/--delay 覆盖 yaml）
+./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=grid
+
+# ⑦ 离线检查标定配置（不需要相机/串口），会报告占位值、矩阵非法、参数冲突等
+python3 scripts/check_calibration.py configs/calibration_irayple.yaml configs/irayple_mpc.yaml
+```
+
+验收参考：内参平均重投影误差 `< 0.5px`；外参输出“相机同理想情况的偏角”应在几度以内，`|t_camera2gimbal|` 应为厘米级并与物理安装一致；grid 模式下投影网格应贴合真实平面。标定完成后可把 `configs/irayple_mpc.yaml` 的 `observation` 改为 `uvl`，确认日志 `UVL 初始化` 四点误差 `< 8px`；当前实车单板自转测试中 UVL 状态会漂移发散，正式配置保持 `pnp`（见 4 节说明）。
+
 ## 4. iRAYPLE + MPC 自瞄启动
 
 配置：`configs/irayple_mpc.yaml`（iRAYPLE A3138CG000 + MPC 规划器，串口云台为 STM32 USB 虚拟串口的 by-id 路径，mc02 协议）。
 
-> 当前 `configs/irayple_mpc.yaml` 里是 `observation: pnp`（临时）：相机内参/手眼外参仍是占位值，UVL 初始化四点误差约 35px，会被 Tracker 的 8px 门限拒绝，表现为“识别到目标但不下发控制数据”。完成 `calibrate_camera` / `calibrate_handeye` 标定后可改回 `observation: uvl`。
+> 2026-12-22 已完成本车内参 + 手眼外参标定并验证。实车自转单装甲板测试中 UVL 的整车状态（r/w/yaw）在单板可见时退化、识别框漂移发散；PnP + 位姿滤波实测连续稳定跟踪，因此 `configs/irayple_mpc.yaml` 当前使用 `observation: pnp`（UVL 代码保留，多板实车验证后可再切换）。若更换相机镜头、动相机支架、换下位机/IMU 安装，需重新标定（见 3.5 节）。
 
 ### 4.0 启动与关闭（完整版）
 
@@ -163,8 +209,8 @@ pgrep -af 'build/auto_aim_debug_mpc' || echo stopped
 - 开火阈值：MPC 程序用 `planner` 段的 `fire_thresh`（不是 `shooter` 段的容差）。
 - 实车微调项：`yaw_offset`、`pitch_offset`、`decision_speed`、`high_speed_delay_time`、`low_speed_delay_time`。
 - 相机参数：`camera_name: "irayple"`、`serial: "DG00851DAK00052"`、`exposure_ms: 10.0`、`gain: 3.0`、`frame_rate: 92.0`。
-- ⚠️ 标定：`camera_matrix` / `distort_coeffs` / `R_camera2gimbal` / `t_camera2gimbal` 目前是占位初值，
-  实车自瞄前必须用 `calibrate_camera` / `calibrate_handeye` 对 irayple 相机重新标定后替换；标定前 `observation` 保持 `pnp`，标定完成后可改回 `uvl`。
+- 标定：`camera_matrix` / `distort_coeffs` / `R_gimbal2imubody` / `R_camera2gimbal` / `t_camera2gimbal` 已完成实测标定（2026-12-22，18 张内参图 + 25 组手眼数据）。
+  若更换镜头/相机支架/下位机需用 iRAYPLE 专用工具（见 3.5 节）重新标定；当前 `observation: pnp`。
 
 ### 4.1 mc02 下位机通讯测试
 
@@ -297,7 +343,7 @@ pkill -INT -f 'build/standard_mpc'   # 关闭 MPC 自瞄（调试版为 build/au
 |---|---|---|
 | `configs/irayple.yaml` | 普通实时画面 | `exposure_ms: 50`、`gain: 3`、`frame_rate: 8` |
 | `configs/irayple_armor.yaml` | 装甲板识别/检测 | `exposure_ms: 30`、`gain: 1`、`frame_rate: 8` |
-| `configs/irayple_mpc.yaml` | iRAYPLE + MPC 自瞄（`standard_mpc` / `auto_aim_debug_mpc`；标定前 `observation: pnp`） | `exposure_ms: 10`、`gain: 3`、`frame_rate: 92` |
+| `configs/irayple_mpc.yaml` | iRAYPLE + MPC 自瞄（`standard_mpc` / `auto_aim_debug_mpc`；已标定，`observation: pnp`） | `exposure_ms: 10`、`gain: 3`、`frame_rate: 92` |
 
 - 相机：iRAYPLE `MV-A3138CG000`，序列号 `DG00851DAK00052`，相机 IP `192.168.31.88`
 - 主机网卡：`enx00e04c424d98`（RTL8153 千兆 USB 网卡），NetworkManager 连接「有线连接 1」，静态 IP `192.168.31.100/24`

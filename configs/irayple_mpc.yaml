@@ -5,10 +5,8 @@
 #
 # 使用前必看：
 # 1. enemy_color 按打红方/蓝方修改（"red" / "blue"）。
-# 2. camera_matrix / distort_coeffs（相机内参）与 R_camera2gimbal / t_camera2gimbal
-#    （相机->云台手眼外参）目前只是占位初值，不能直接用于实车射击！
-#    必须先用 calibration/calibrate_camera（内参）和 calibration/calibrate_handeye（外参）
-#    对这台 irayple 相机重新标定后替换，不要照抄 hikrobot 或其它车的标定结果。
+# 2. 2026-12-22 已完成本车 iRAYPLE 相机内参 + MC02 手眼外参标定（见下方参数）。
+#    换镜头/动相机支架/换下位机后需重新标定；不要照抄其它车的结果。
 # 3. com_port 按车上云台串口修改；yaw_offset / pitch_offset 等上实车后再调。
 
 enemy_color: "blue"
@@ -93,11 +91,16 @@ ekf_omega_acc_var: 0.5
 ekf_jerk_var: 20
 # 允许半径自适应（单板原地自转时 r→0，真实多板整车自转时 r→车体半径）
 ekf_radius_var: 0.04
+# 初始角速度方差（默认 9 = σ 3rad/s）：大一点自转目标收敛快，但单板/噪声下更容易
+# 把残差当成角速度导致 yaw/w 游走；需要更稳时可收紧到 1~4
+# ekf_init_w_var: 9.0
 
 #####-----观测模型参数-----#####
-# pnp = 旧链路（每帧 solvePnP 后对位姿滤波）；uvl = 图像灯条 UVL 观测（无 PnP）
-# 当前内参/外参还是占位值，UVL 初始化四点误差约 35px，会被 Tracker 的 8px 门限拒绝，
-# 表现为“识别到目标但不下发控制数据”。标定前先用 pnp，标定后再改回 uvl。
+# pnp = 每帧 solvePnP 后对位姿滤波；uvl = 图像灯条 UVL 观测（无 PnP）
+# 2026-12-22 内参+外参已标定并验证。实车自转单装甲板测试中，UVL 的整车状态
+# （r/w/yaw）在单板可见时退化，识别框会漂移发散；PnP + 位姿滤波实测连续稳定跟踪，
+# 因此正式配置先切回 pnp。UVL 链路保留（含误检过滤/匹配门控/NIS 门控），
+# 多板实车验证后可再改回 uvl 对比。
 observation: pnp
 uvl:
   sigma_px_by_length: 0.1 # 灯条中心像素噪声 = 比例 * 灯条像素长度
@@ -128,19 +131,18 @@ second_tolerance: 2 # 远距离射击容差，degree
 judge_distance: 2 # 距离判断阈值
 auto_fire: true # 是否由自瞄控制射击
 
-#####-----相机标定参数（占位值，必须重新标定）-----#####
-# IMU 芯片/下位机安装方向相对云台的旋转；安装轴对齐时为单位阵
-R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+#####-----相机标定参数（2026-12-22 实测标定）-----#####
+# IMU 安装方向相对云台：实测 IMU x/y 反相，相当于绕 z 转 180°（必需，否则外参会差 180°）
+R_gimbal2imubody: [-1, 0, 0, 0, -1, 0, 0, 0, 1]
 
-# ⚠️ 占位内参：按 1280x1024 主点居中 + 6mm C-mount 镜头估算（fx≈f_px=f_mm/pixel_size），
-#    不是本相机的标定结果。请用 calibrate_camera 标定后替换 camera_matrix / distort_coeffs。
-camera_matrix: [1540.0, 0, 640.0, 0, 1540.0, 512.0, 0, 0, 1]
-distort_coeffs: [0.0, 0.0, 0.0, 0.0, 0.0]
+# 重投影误差: 0.3363px（18 张棋盘格，2026-12-22 实测标定）
+camera_matrix: [2086.68221482, 0, 655.011219674, 0, 2086.48582512, 531.283888459, 0, 0, 1]
+distort_coeffs: [-0.0820871181787, 0.39117141916, 8.43631632788e-06, 0.000252767348275, 0]
 
-# ⚠️ 占位外参：相机光轴朝云台 +x（前）、相机 x 向右、y 向下的理想安装方向，平移置 0。
-#    请用 calibrate_handeye 标定后替换 R_camera2gimbal / t_camera2gimbal。
-R_camera2gimbal: [0, 0, 1, -1, 0, 0, 0, -1, 0]
-t_camera2gimbal: [0.0, 0.0, 0.0]
+# 手眼外参（robotworld 25 组；相机同理想偏角 yaw 0.81° pitch -1.87° roll 0.57°）
+# R_camera2gimbal / t_camera2gimbal 方向约定：p_gimbal = R * p_camera + t
+R_camera2gimbal: [-0.0143728615661, -0.0325661535775, 0.999366232415, -0.99984754749, 0.0103786259759, -0.0140415775566, -0.00991476816802, -0.999415694175, -0.0327103593401]
+t_camera2gimbal: [0.266641662935, -0.00881706406194, 0.0671632189157]
 
 #####-----gimbal参数-----#####
 # USB 虚拟串口使用 /dev/serial/by-id 稳定路径（当前 MC02 下位机为 STM32 VCP，
@@ -160,12 +162,13 @@ fire_thresh: 0.0035
 #    （默认 10 次时 plan_yaw_acc 会超过 max_yaw_acc 1.2 倍左右）。
 # 2) 增大 R_yaw 让规划轨迹更平滑、减少高频加减速（原 R=1 时 plan_yaw_vel
 #    峰值达 4rad/s，云台跟不上，实际开枪时枪管滞后目标约 0.1rad）。
-# 3) 高速自转目标（小陀螺 |w| > spin_center_speed）改为瞄准旋转中心，
-#    仅在装甲板预测方位扫过瞄准线（误差 < spin_fire_thresh）时开火，
-#    避免云台随装甲板切换左右快速摆动；|w| 低于该阈值（本配置 3.0）时
-#    仍逐板跟踪最近装甲板，云台会随装甲板左右摆动。设为 0 可完全关闭中心瞄准。
+# 3) 高速自转目标（小陀螺）中心瞄准开关：设为 >0 时，|w| 超过该阈值改为瞄准旋转
+#    中心（云台停在中点，等装甲板扫过瞄准线才开火）；设为 0 关闭，始终逐板跟踪最近
+#    装甲板。实车自转靶测试中开启中心瞄准会让云台 / MPC 瞄准框长时间几乎不动
+#    （提高转速后再次触发），当前设为 0 关闭，保证连续跟踪；需要打高速小陀螺时可再
+#    调大阈值启用（planner 内部带 25% 滞回，避免 w 在阈值附近抖动）。
 mpc_max_iter: 50
-spin_center_speed: 3.0
+spin_center_speed: 0.0
 spin_fire_thresh: 0.06
 
 max_yaw_acc: 20

@@ -100,7 +100,10 @@ void load(
     cv::Mat rvec, tvec;
     auto centers_3d_ = centers_3d(pattern_size, center_distance_mm);
     cv::solvePnP(
-      centers_3d_, centers_2d, camera_matrix, distort_coeffs, rvec, tvec, false, cv::SOLVEPNP_IPPE);
+      centers_3d_, centers_2d, camera_matrix, distort_coeffs, rvec, tvec, false,
+      cv::SOLVEPNP_ITERATIVE);
+    cv::solvePnPRefineLM(
+      centers_3d_, centers_2d, camera_matrix, distort_coeffs, rvec, tvec);
 
     // 记录所需的数据
     R_world2gimbal_list.emplace_back(R_world2gimbal_cv);

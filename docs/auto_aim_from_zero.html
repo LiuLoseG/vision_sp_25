@@ -1,0 +1,2490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>从零到上车：RoboMaster 自瞄完全指南 | sp_vision_25</title>
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="结合 RoboMaster 视觉入门 PDF 与 sp_vision_25 仓库的从零自瞄部署、标定、调参、MPC 实现指南">
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f6f8fa;
+  --panel:#ffffff;
+  --text:#1f2328;
+  --muted:#59636e;
+  --border:#d0d7de;
+  --accent:#0969da;
+  --accent-2:#8250df;
+  --ok:#1a7f37;
+  --warn:#9a6700;
+  --danger:#cf222e;
+  --code-bg:#0d1117;
+  --code-text:#e6edf3;
+  --shadow:0 1px 2px rgba(31,35,40,.06),0 8px 24px rgba(31,35,40,.08);
+  --radius:14px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0d1117;
+    --panel:#161b22;
+    --text:#e6edf3;
+    --muted:#9198a1;
+    --border:#30363d;
+    --accent:#58a6ff;
+    --accent-2:#bc8cff;
+    --ok:#3fb950;
+    --warn:#d29922;
+    --danger:#f85149;
+    --code-bg:#010409;
+    --code-text:#e6edf3;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0d1117;
+  --panel:#161b22;
+  --text:#e6edf3;
+  --muted:#9198a1;
+  --border:#30363d;
+  --accent:#58a6ff;
+  --accent-2:#bc8cff;
+  --ok:#3fb950;
+  --warn:#d29922;
+  --danger:#f85149;
+  --code-bg:#010409;
+  --code-text:#e6edf3;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+}
+:root[data-theme="light"]{color-scheme:light}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:18px}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  line-height:1.75;
+  font-size:15.5px;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code,kbd,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+code{background:rgba(175,184,193,.2);padding:.12em .38em;border-radius:5px;font-size:.9em;overflow-wrap:break-word}
+pre code{overflow-wrap:normal}
+pre{
+  background:var(--code-bg);
+  color:var(--code-text);
+  border-radius:12px;
+  padding:16px 18px;
+  overflow:auto;
+  font-size:13px;
+  line-height:1.65;
+  position:relative;
+  border:1px solid rgba(255,255,255,.08);
+}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+.copy-btn{
+  position:absolute;top:8px;right:8px;
+  border:1px solid #30363d;background:#21262d;color:#c9d1d9;
+  border-radius:7px;padding:3px 9px;font-size:11px;cursor:pointer;
+  opacity:.75;
+}
+.copy-btn:hover{opacity:1}
+.hero{
+  background:
+    radial-gradient(1200px 500px at 85% -10%,rgba(130,80,223,.35),transparent 60%),
+    radial-gradient(900px 450px at 10% 0%,rgba(9,105,218,.35),transparent 60%),
+    linear-gradient(135deg,#0b1220,#111a2e 55%,#0d1526);
+  color:#f0f6fc;
+  padding:54px 28px 46px;
+  border-bottom:1px solid #243044;
+}
+.hero-inner{max-width:1120px;margin:0 auto;position:relative}
+.hero-actions{position:absolute;right:0;top:0;display:flex;gap:8px}
+.ctrl-btn{
+  border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#e6f1ff;
+  border-radius:999px;padding:7px 12px;font-size:12.5px;cursor:pointer;
+  display:inline-flex;align-items:center;gap:6px;transition:background .15s,border-color .15s;
+}
+.ctrl-btn:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.4)}
+.eyebrow{
+  display:inline-block;font-size:12px;letter-spacing:.12em;text-transform:uppercase;
+  color:#9ecbff;border:1px solid rgba(158,203,255,.35);background:rgba(56,139,253,.12);
+  padding:4px 10px;border-radius:999px;margin-bottom:14px;
+}
+.hero h1{font-size:clamp(26px,4.2vw,44px);line-height:1.25;margin:0 0 12px;letter-spacing:-.02em}
+.hero p{margin:0;color:#c9d8ea;max-width:900px;font-size:16px}
+.hero-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.chip{
+  font-size:12.5px;color:#dbe9f8;background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:5px 12px;
+}
+.layout{max-width:1340px;margin:0 auto;display:grid;grid-template-columns:270px minmax(0,1fr);gap:26px;padding:26px 22px 80px}
+nav#toc{
+  position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto;
+  background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+  padding:16px 14px;box-shadow:var(--shadow);font-size:13px;
+}
+.toc-search{margin:0 0 8px}
+.toc-search input{
+  width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:8px;
+  background:var(--bg);color:var(--text);font-size:12.5px;outline:none;
+}
+.toc-search input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(9,105,218,.15)}
+.toc-empty{display:none;color:var(--muted);font-size:12px;padding:4px 8px}
+.toc-close{display:none;position:absolute;top:10px;right:10px;width:28px;height:28px;border-radius:50%;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;cursor:pointer;align-items:center;justify-content:center}
+#toc strong{display:block;font-size:12px;letter-spacing:.08em;color:var(--muted);margin:0 0 8px 6px}
+#toc a{display:block;padding:5px 8px;border-radius:7px;color:var(--text);line-height:1.4;margin:1px 0}
+#toc a.sub{padding-left:20px;color:var(--muted);font-size:12.3px}
+#toc a:hover{background:rgba(9,105,218,.09);text-decoration:none}
+#toc a.active{background:rgba(9,105,218,.14);color:var(--accent);font-weight:600}
+#toc a.hidden{display:none}
+main{min-width:0}
+section{
+  background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);
+  padding:28px 32px;margin:0 0 24px;box-shadow:var(--shadow);scroll-margin-top:16px;
+}
+h2{
+  font-size:26px;line-height:1.3;margin:0 0 18px;padding-bottom:12px;
+  border-bottom:1px solid var(--border);letter-spacing:-.01em;
+}
+h2 .num{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:34px;height:30px;padding:0 8px;margin-right:10px;font-size:14px;
+  color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent-2));
+  border-radius:9px;vertical-align:3px;
+}
+h3{font-size:19px;margin:28px 0 10px;line-height:1.4}
+h2 .anchor,h3 .anchor{margin-left:8px;font-size:.62em;color:var(--muted);opacity:0;text-decoration:none;font-weight:400;transition:opacity .15s}
+h2:hover .anchor,h3:hover .anchor{opacity:1}
+.quick-links{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 6px}
+.quick-links a{
+  display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border:1px solid var(--border);
+  border-radius:12px;background:linear-gradient(180deg,rgba(9,105,218,.09),transparent);
+  font-size:13.5px;font-weight:600;color:var(--text);transition:transform .15s,border-color .15s;
+}
+.quick-links a:hover{text-decoration:none;border-color:var(--accent);color:var(--accent);transform:translateY(-1px)}
+h4{font-size:16px;margin:20px 0 8px;color:var(--accent)}
+p{margin:9px 0}
+ul,ol{margin:8px 0 12px;padding-left:24px}
+li{margin:5px 0}
+strong{font-weight:650}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.lead{font-size:16.5px;color:var(--muted)}
+.callout{
+  border-left:4px solid var(--accent);background:rgba(9,105,218,.07);
+  padding:12px 16px;border-radius:0 10px 10px 0;margin:14px 0;
+}
+.callout.warn{border-color:var(--warn);background:rgba(154,103,0,.09)}
+.callout.danger{border-color:var(--danger);background:rgba(207,34,46,.08)}
+.callout.ok{border-color:var(--ok);background:rgba(26,127,55,.08)}
+.callout .t{font-weight:700;display:block;margin-bottom:3px}
+.grid{display:grid;gap:14px;margin:14px 0}
+.grid.c2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.grid.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.card{
+  border:1px solid var(--border);border-radius:12px;padding:14px 16px;background:var(--panel);
+}
+.card h4{margin:0 0 6px;color:var(--text);font-size:15px}
+.card p{margin:4px 0;font-size:13.5px;color:var(--muted)}
+.card .big{font-size:22px;font-weight:750;color:var(--accent);line-height:1.2}
+.tag{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted);margin:0 5px 4px 0}
+.tag.blue{color:var(--accent);border-color:rgba(9,105,218,.35);background:rgba(9,105,218,.08)}
+.tag.purple{color:var(--accent-2);border-color:rgba(130,80,223,.35);background:rgba(130,80,223,.08)}
+.tag.green{color:var(--ok);border-color:rgba(26,127,55,.35);background:rgba(26,127,55,.08)}
+.tag.red{color:var(--danger);border-color:rgba(207,34,46,.35);background:rgba(207,34,46,.08)}
+.tag.orange{color:var(--warn);border-color:rgba(154,103,0,.35);background:rgba(154,103,0,.08)}
+.table-wrap{overflow-x:auto;margin:14px 0;border:1px solid var(--border);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:560px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+th{background:rgba(175,184,193,.13);font-weight:650;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:rgba(9,105,218,.04)}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:16px 0}
+.flow .node{
+  flex:1 1 130px;min-width:125px;border:1px solid var(--border);border-radius:11px;
+  padding:10px 12px;background:linear-gradient(180deg,rgba(9,105,218,.06),transparent);
+  font-size:12.8px;line-height:1.5;
+}
+.flow .node b{display:block;font-size:13.5px;margin-bottom:2px}
+.flow .node span{color:var(--muted)}
+.flow .arr{display:flex;align-items:center;color:var(--accent);font-size:20px;font-weight:700}
+.flow.vertical{flex-direction:column}
+.flow.vertical .arr{align-self:center;transform:rotate(90deg)}
+.tree{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;
+  background:var(--code-bg);color:#d6e2f0;border-radius:12px;padding:16px 18px;overflow:auto;line-height:1.65;
+}
+.tree .c{color:#8b949e}
+.tree .h{color:#7ee787}
+details{
+  border:1px solid var(--border);border-radius:12px;padding:0 16px;margin:12px 0;background:rgba(175,184,193,.04);
+}
+details summary{cursor:pointer;font-weight:650;padding:11px 0;user-select:none}
+details[open] summary{border-bottom:1px solid var(--border);margin-bottom:10px}
+.kbd{font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;padding:1px 6px;background:var(--panel)}
+.steps{counter-reset:step;margin:14px 0;padding:0;list-style:none}
+.steps > li{
+  counter-increment:step;position:relative;padding:0 0 16px 48px;margin:0;
+}
+.steps > li::before{
+  content:counter(step);position:absolute;left:0;top:1px;width:30px;height:30px;
+  display:flex;align-items:center;justify-content:center;border-radius:50%;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;font-size:13px;font-weight:700;
+}
+.steps > li::after{
+  content:"";position:absolute;left:14px;top:34px;bottom:0;width:2px;background:var(--border);
+}
+.steps > li:last-child::after{display:none}
+.steps > li > b:first-child{display:block;font-size:15.5px;margin-bottom:2px}
+.formula{
+  font-family:"Cambria Math",Georgia,serif;font-size:16px;text-align:center;
+  padding:10px 14px;margin:10px 0;background:rgba(130,80,223,.06);border:1px solid rgba(130,80,223,.2);border-radius:10px;
+  overflow-x:auto;
+}
+.formula sub,.formula sup{font-size:.72em}
+.timeline-wrap{overflow-x:auto;margin:22px 0 10px;padding-top:26px}
+.timeline{
+  position:relative;height:150px;margin:0;min-width:700px;border-bottom:2px solid var(--border);
+}
+.tl-axis{position:absolute;left:0;right:0;top:0;bottom:0}
+.tl-mark{position:absolute;top:0;bottom:0;border-left:2px dashed var(--border)}
+.tl-mark span{position:absolute;top:-22px;left:6px;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.tl-mark.end span{left:auto;right:4px}
+.tl-band{position:absolute;top:36px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff;font-weight:600}
+.band-pred{background:linear-gradient(90deg,rgba(9,105,218,.45),rgba(9,105,218,.9))}
+.band-follow{background:rgba(26,127,55,.35);border:1px dashed rgba(26,127,55,.8);color:var(--ok)}
+.tl-now{position:absolute;top:0;bottom:0;border-left:3px solid var(--danger)}
+.tl-now span{position:absolute;top:2px;left:6px;color:var(--danger);font-size:12px;font-weight:700;background:var(--panel);padding:0 4px;white-space:nowrap}
+.tl-fire{position:absolute;top:116px;width:10px;height:10px;border-radius:50%;background:var(--danger);transform:translateX(-5px)}
+.tl-fire span{position:absolute;top:14px;left:-46px;font-size:11.5px;color:var(--danger);white-space:nowrap}
+.checklist{display:flex;flex-direction:column;gap:8px;margin:14px 0}
+.check{
+  display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border:1px solid var(--border);
+  border-radius:10px;background:rgba(175,184,193,.04);cursor:pointer;
+}
+.check input{margin-top:5px;width:16px;height:16px;accent-color:var(--accent);flex:none}
+.check.done{opacity:.62;text-decoration:line-through}
+.check b{font-weight:650}
+.check .hint{display:block;font-size:12.5px;color:var(--muted);text-decoration:none}
+.progress{height:9px;border-radius:999px;background:var(--border);overflow:hidden;margin:8px 0 2px}
+.progress > i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .25s}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.mini-toc{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 18px}
+.mini-toc a{font-size:12.5px;border:1px solid var(--border);border-radius:999px;padding:4px 11px;background:rgba(175,184,193,.06)}
+#readProgress{position:fixed;top:0;left:0;right:0;height:3px;z-index:120;pointer-events:none}
+#readProgress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .08s linear}
+.toc-toggle{
+  display:none;position:fixed;left:14px;bottom:20px;z-index:96;
+  border:1px solid var(--border);background:var(--panel);color:var(--text);
+  border-radius:999px;padding:9px 14px;font-size:13px;font-weight:650;cursor:pointer;
+  box-shadow:var(--shadow);align-items:center;gap:6px;
+}
+#tocBackdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:85}
+#toTop{
+  position:fixed;right:20px;bottom:20px;width:42px;height:42px;border-radius:50%;
+  border:1px solid var(--border);background:var(--panel);color:var(--text);font-size:18px;
+  box-shadow:var(--shadow);cursor:pointer;display:none;z-index:96;
+}
+.pager{display:flex;justify-content:space-between;gap:12px;margin-top:26px;padding-top:16px;border-top:1px solid var(--border);font-size:13px}
+.pager a{
+  display:inline-flex;flex-direction:column;gap:2px;max-width:48%;padding:9px 12px;
+  border:1px solid var(--border);border-radius:10px;color:var(--text);transition:border-color .15s,color .15s;
+}
+.pager a:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+.pager a.next{margin-left:auto;text-align:right}
+.pager a small{font-size:11px;color:var(--muted)}
+.pager a span{font-weight:650}
+footer{color:var(--muted);text-align:center;font-size:12.5px;padding:20px 10px 40px}
+@media (max-width:1050px){
+  .layout{grid-template-columns:1fr;padding:18px 14px 70px}
+  nav#toc{
+    display:none;position:fixed;left:12px;right:12px;top:56px;z-index:90;
+    max-height:calc(100vh - 96px);overflow:auto;
+    box-shadow:0 14px 44px rgba(0,0,0,.28);
+  }
+  body.toc-open nav#toc{display:block}
+  body.toc-open #tocBackdrop{display:block}
+  body.toc-open{overflow:hidden}
+  body.toc-open .toc-toggle{display:none}
+  .toc-toggle{display:inline-flex}
+  .toc-close{display:inline-flex}
+  .grid.c4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:720px){
+  section{padding:20px 16px}
+  .grid.c2,.grid.c3,.grid.c4,.two-col{grid-template-columns:1fr}
+  .flow .arr{display:none}
+  .hero{padding:38px 18px 34px}
+  .hero-actions{position:static;margin-top:16px;flex-wrap:wrap}
+  h2 .anchor,h3 .anchor{display:none}
+}
+@media print{
+  nav#toc,#toTop,.copy-btn,#readProgress,.toc-toggle,#tocBackdrop,.hero-actions,.quick-links,.pager{display:none!important}
+  .layout{display:block;padding:0}
+  body{background:#fff}
+  section{box-shadow:none;break-inside:avoid;border-color:#ccc}
+  .hero{background:#fff;color:#111;border-bottom:2px solid #111}
+  .hero p,.eyebrow{color:#333}
+  .eyebrow{border-color:#999;background:#fff}
+  a[href^="#"]{color:inherit;text-decoration:none}
+}
+</style>
+</head>
+<body>
+
+<div id="readProgress" aria-hidden="true"><i></i></div>
+
+<header class="hero">
+  <div class="hero-inner">
+    <span class="eyebrow">sp_vision_25 · iRAYPLE A3138CG000 + MC02</span>
+    <h1>从零到上车：RoboMaster 自瞄完全指南</h1>
+    <p>把《了解 CV 和 RoboMaster 视觉组》的核心知识，和本仓库的真实代码一一对应起来：从编译、相机与串口、内参/外参标定、检测与跟踪、弹道与 MPC，到上车调参、“自己从 0 写一遍”，以及一份可评审的系统设计规格（Design Spec）。</p>
+    <div class="hero-meta">
+      <span class="chip">📘 PDF 327 页精读提炼</span>
+      <span class="chip">🧭 30+ 源码文件对照</span>
+      <span class="chip">🛠️ 可直接照做的部署流程</span>
+      <span class="chip">🧪 参数调试 &amp; 故障排查</span>
+      <span class="chip">🤖 从 0 实现自瞄 + MPC</span>
+      <span class="chip">📑 系统设计规格 / ADR / 验收</span>
+    </div>
+    <div class="hero-actions">
+      <button class="ctrl-btn" id="themeToggle" type="button">🌙 深色模式</button>
+      <button class="ctrl-btn" id="printBtn" type="button">🖨 打印 / 导出 PDF</button>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+<nav id="toc" aria-label="目录">
+  <button id="tocClose" class="toc-close" type="button" aria-label="关闭目录">✕</button>
+  <strong>目录</strong>
+  <div class="toc-search">
+    <input id="tocSearch" type="search" placeholder="搜索目录，如：标定 / MPC / 串口" aria-label="搜索目录">
+  </div>
+  <div id="tocEmpty" class="toc-empty">没有匹配的章节</div>
+  <a href="#intro">0. 导读：先看懂全局</a>
+  <a href="#pdf">1. PDF 精读与知识地图</a>
+  <a class="sub" href="#pdf-model">1.2 相机模型与内参</a>
+  <a class="sub" href="#pdf-pnp">1.3 测距：比例法 / PnP / UVL</a>
+  <a class="sub" href="#pdf-ekf">1.4 整车 EKF 与跟踪</a>
+  <a class="sub" href="#pdf-ballistic">1.5 弹道、提前量与反陀螺</a>
+  <a class="sub" href="#pdf-mpc">1.6 轨迹视角与 MPC</a>
+  <a class="sub" href="#pdf-notes">1.7 PDF 精读建议</a>
+  <a href="#repo">2. 仓库代码地图与数据流</a>
+  <a class="sub" href="#repo-files">2.1 目录与关键类</a>
+  <a class="sub" href="#repo-flow">2.2 主程序逐行流程</a>
+  <a class="sub" href="#repo-coord">2.3 坐标变换链</a>
+  <a class="sub" href="#repo-thread">2.4 线程与通信</a>
+  <a href="#deploy">3. 从零部署：从编译到跑通</a>
+  <a class="sub" href="#deploy-env">3.1 硬件、环境与编译</a>
+  <a class="sub" href="#deploy-camera">3.2 相机与串口链路</a>
+  <a class="sub" href="#deploy-detect">3.3 检测调通</a>
+  <a class="sub" href="#deploy-calib">3.4 内参 / 外参标定流程</a>
+  <a class="sub" href="#deploy-run">3.5 闭环调试与实车运行</a>
+  <a href="#calibration">4. 内参、外参与安装方向</a>
+  <a href="#params">5. 参数调试手册</a>
+  <a class="sub" href="#params-order">5.1 调参顺序与原则</a>
+  <a class="sub" href="#params-table">5.2 参数速查表</a>
+  <a class="sub" href="#params-tools">5.3 调试工具与数据</a>
+  <a class="sub" href="#params-debug">5.4 典型故障排查</a>
+  <a href="#from-zero">6. 从 0 实现一套自瞄</a>
+  <a href="#mpc">7. 从 0 实现 MPC 轨迹规划</a>
+  <a href="#timing">8. 时间同步、延迟与多线程</a>
+  <a href="#checklist">9. 实车调试 Checklist</a>
+  <a href="#design">10. 系统设计规格（Design Spec）</a>
+  <a class="sub" href="#design-goals">10.1 设计目标与边界</a>
+  <a class="sub" href="#design-arch">10.2 架构与模块依赖</a>
+  <a class="sub" href="#design-data">10.3 数据结构与接口契约</a>
+  <a class="sub" href="#design-flow">10.4 核心流程与时序</a>
+  <a class="sub" href="#design-concurrency">10.5 并发与时间同步</a>
+  <a class="sub" href="#design-adr">10.6 设计决策与权衡</a>
+  <a class="sub" href="#design-safety">10.7 异常处理与安全</a>
+  <a class="sub" href="#design-perf">10.8 性能与延迟预算</a>
+  <a class="sub" href="#design-test">10.9 测试与验收</a>
+  <a class="sub" href="#design-risk">10.10 风险与演进</a>
+  <a href="#appendix">11. 附录与速查</a>
+</nav>
+
+<main>
+
+<!-- ============================================================ -->
+<section id="intro">
+  <h2><span class="num">0</span>导读：先看懂全局</h2>
+  <p class="lead">如果你是第一次接触 RoboMaster 自瞄：不要一上来就啃 327 页 PDF 或 200 个源码文件。先记住一句话——</p>
+
+  <div class="quick-links">
+    <a href="#deploy">🚀 我要把车跑起来</a>
+    <a href="#calibration">📐 我要标定内外参</a>
+    <a href="#params">🎛️ 我要调参 / 排故障</a>
+    <a href="#from-zero">🧩 我要从 0 实现自瞄</a>
+    <a href="#mpc">📈 我要从 0 实现 MPC</a>
+    <a href="#design">📑 我要看系统设计规格</a>
+    <a href="#checklist">✅ 实车 Checklist</a>
+  </div>
+
+  <h3>文档信息</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>项目</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td>文档名称</td><td>从零到上车：RoboMaster 自瞄完全指南 / 系统设计文档</td></tr>
+      <tr><td>适用仓库</td><td><code>sp_vision_25</code>（<code>/home/liu/vision_sp_25</code>）</td></tr>
+      <tr><td>目标硬件</td><td>iRAYPLE A3138CG000 + MC02 下位机（STM32 USB 虚拟串口）</td></tr>
+      <tr><td>目标配置</td><td><code>configs/irayple_mpc.yaml</code>（<code>standard_mpc</code> / <code>auto_aim_debug_mpc</code>）</td></tr>
+      <tr><td>参考输入</td><td>《了解 CV 和 RoboMaster 视觉组》（327 页 PDF）、仓库源码、<code>readme.md</code>、<code>docs/uvl_observation.md</code></td></tr>
+      <tr><td>读者对象</td><td>新入门视觉同学（0 基础可读）、需要上车部署/标定/调参的队员、维护与评审代码的开发者</td></tr>
+      <tr><td>文档定位</td><td>原理速通 + 代码地图 + 部署手册 + 标定指南 + 调参手册 + 从 0 实现教程 + 系统设计规格</td></tr>
+      <tr><td>版本 / 日期</td><td>v1.3 / 2026-12-22</td></tr>
+      <tr><td>维护约定</td><td>修改 <code>tasks/</code> 算法、<code>io/</code> 协议或 <code>configs/</code> 参数时，同步更新对应章节与版本记录</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout ok">
+    <span class="t">一句话定义</span>
+    自瞄 = <strong>在每一帧图像里找到敌方装甲板，估计它现在和未来的三维运动，算出“子弹出膛时它会在哪”，然后让云台在正确的时间指向那里并开火。</strong>
+  </div>
+
+  <h3>0.1 一张图看懂整条链路</h3>
+  <div class="flow">
+    <div class="node"><b>📷 相机取图</b><span>iRAYPLE 1280×1024@92fps + 时间戳</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>🎯 检测</b><span>YOLO / 传统灯条 → 装甲板四点 + 编号/大小</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>📐 位姿解算</b><span>PnP 或 UVL：像素 → 相机系三维</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>🧠 估计</b><span>Tracker + 整车 EKF：中心、速度、角速度、半径</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>📈 决策/规划</b><span>弹道解算 + 提前量 + MPC 轨迹规划 + 开火判断</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>⚙️ 下位机</b><span>MC02 串口：yaw/pitch/vel/acc + fire</span></div>
+  </div>
+
+  <p>同时还有一条“反向”的数据流：下位机通过 MC02 串口持续上报 <strong>IMU 四元数、云台实际 yaw/pitch、弹速、累计发射数</strong>。视觉必须用<strong>图像时间戳对应时刻的四元数</strong>，才能把“相机看到的位置”正确换算到世界坐标系。</p>
+
+  <h3>0.2 你必须分清的 4 件事</h3>
+  <div class="grid c4">
+    <div class="card">
+      <span class="tag blue">几何标定</span>
+      <h4>内参 + 外参 + IMU 安装</h4>
+      <p>相机怎么把三维投成二维（K、畸变）；相机在云台上的位置姿态（R、t）；IMU/云台轴系关系。<strong>必须靠标定板测量，不能猜。</strong></p>
+    </div>
+    <div class="card">
+      <span class="tag purple">状态估计</span>
+      <h4>EKF 与 UVL</h4>
+      <p>把每帧带噪声的观测，变成平滑的目标运动状态；把“灯条像素”直接作为观测，绕开逐帧 PnP 抖动。</p>
+    </div>
+    <div class="card">
+      <span class="tag green">决策规划</span>
+      <h4>弹道 + 提前量 + MPC</h4>
+      <p>子弹有飞行时间、云台有加速度上限，所以不是“指哪打哪”，而是“规划一条云台能跟上的瞄准轨迹”。</p>
+    </div>
+    <div class="card">
+      <span class="tag orange">实车调试</span>
+      <h4>偏移量与阈值</h4>
+      <p><code>yaw_offset/pitch_offset</code> 靠实弹弹着点；检测阈值、EKF/MPC 增益靠日志与曲线。不能照抄其它车。</p>
+    </div>
+  </div>
+
+  <h3>0.3 本指南的阅读路线</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>你的目标</th><th>先读</th><th>再读</th></tr></thead>
+    <tbody>
+      <tr><td>只想把车跑起来</td><td>第 0 章 → 第 3 章</td><td>第 5 章调试、第 9 章 Checklist</td></tr>
+      <tr><td>想搞懂原理</td><td>第 1 章（PDF 精读）</td><td>第 2 章代码地图、第 4 章标定</td></tr>
+      <tr><td>想自己写一套</td><td>第 6 章从 0 实现自瞄</td><td>第 7 章从 0 实现 MPC、第 8 章时间同步</td></tr>
+      <tr><td>车打不准 / 老丢目标</td><td>第 5.4 故障排查</td><td>第 4 章标定验收、第 5.2 参数表</td></tr>
+      <tr><td>想评审/维护设计</td><td>第 10 章系统设计规格</td><td>第 2 章代码地图、第 8 章时间同步</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>0.4 先认识本仓库的两套主程序</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>程序</th><th>用途</th><th>算法链</th><th>需要的硬件接口</th></tr></thead>
+    <tbody>
+      <tr><td><code>standard_mpc</code></td><td>实车运行（无窗口）</td><td>YOLO → Solver → Tracker → <strong>Planner(MPC)</strong> → MC02</td><td>iRAYPLE 相机 + MC02 串口云台</td></tr>
+      <tr><td><code>auto_aim_debug_mpc</code></td><td>实车调试（两个窗口 + 曲线/CSV）</td><td>同上，多开 <code>detection</code> / <code>reprojection</code> 窗口</td><td>同上</td></tr>
+      <tr><td><code>standard</code></td><td>旧版实车链路</td><td>… → Aimer + Shooter → CBoard(CAN)</td><td>hikrobot + CBoard，<strong>不是这台车</strong></td></tr>
+      <tr><td><code>standard_sim</code> / <code>auto_aim_debug_mpc_sim</code></td><td>无硬件仿真闭环</td><td>通过 <code>io/sim</code> 和 rm_aim_sim 通信</td><td>Godot 仿真器</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout warn">
+    <span class="t">当前这台 iRAYPLE 车的状态（务必知道）</span>
+    <code>configs/irayple_mpc.yaml</code> 里的 <code>camera_matrix</code>、<code>distort_coeffs</code>、<code>R_camera2gimbal</code>、<code>t_camera2gimbal</code> <strong>目前是占位初值</strong>，<code>observation</code> 暂时设为 <code>pnp</code>。它只能用于调检测和熟悉流程；<strong>实弹前必须重新标定</strong>，之后才能切到 <code>observation: uvl</code>。
+  </div>
+
+  <h3>0.5 术语速查</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>术语</th><th>人话解释</th><th>在本仓库哪里</th></tr></thead>
+    <tbody>
+      <tr><td>内参 K</td><td>像素坐标和三维方向之间的“换算表”：焦距 fx/fy、主点 cx/cy、畸变</td><td><code>configs/*.yaml</code> 的 <code>camera_matrix</code> / <code>distort_coeffs</code></td></tr>
+      <tr><td>外参 R / t</td><td>相机坐标系和云台坐标系之间的旋转/平移</td><td><code>R_camera2gimbal</code>、<code>t_camera2gimbal</code></td></tr>
+      <tr><td>PnP</td><td>已知 3D 物体尺寸和 2D 像素点，反求物体相对相机的位姿</td><td><code>Solver::solve()</code>，OpenCV <code>solvePnP(SOLVEPNP_IPPE)</code></td></tr>
+      <tr><td>UVL</td><td>不用 PnP，直接把每条灯条的“倾角、中心 x/y、像素长度”当观测</td><td><code>tasks/auto_aim/uvl.*</code>、<code>Target::update_uvl()</code></td></tr>
+      <tr><td>EKF</td><td>扩展卡尔曼滤波：用运动模型预测 + 用观测修正，输出平滑状态</td><td><code>tools/extended_kalman_filter.hpp</code>、<code>Target</code></td></tr>
+      <tr><td>提前量</td><td>子弹飞到目标需要时间，必须瞄它“未来”的位置</td><td><code>target.predict(fly_time)</code>、<code>Planner</code> 预测轨迹</td></tr>
+      <tr><td>MPC</td><td>模型预测控制：在约束下优化未来一段时间的轨迹。本仓库用它做<strong>轨迹规划器</strong></td><td><code>tasks/auto_aim/planner/planner.cpp</code>、TinyMPC</td></tr>
+      <tr><td>小陀螺</td><td>对方底盘高速自转、云台稳定，装甲板轮流出现</td><td><code>spin_center_speed</code>、<code>aim_center()</code></td></tr>
+      <tr><td>Yaw / Pitch</td><td>云台水平角 / 俯仰角（弧度制）</td><td>MC02 协议、<code>Planner::Plan</code></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="pdf">
+  <h2><span class="num">1</span>PDF 精读与知识地图</h2>
+  <p class="lead">你提供的文档是《了解 CV 和 RoboMaster 视觉组（beta）》：湖南大学机器人学院 RoboMaster 跃鹿战队 2022 视觉组 曾庆铖 编写，共 327 页、9 章，从“视觉组干什么”一路讲到相机、OpenCV、CNN、滤波、标定、PnP、弹道、反陀螺和完整自瞄框架。它解决的是<strong>“为什么”</strong>；本仓库解决的是<strong>“怎么做”</strong>。</p>
+
+  <h3>1.1 PDF 章节与本仓库对照</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>PDF 章节</th><th>核心内容</th><th>对自瞄的意义</th><th>本仓库对应实现</th></tr></thead>
+    <tbody>
+      <tr><td>第 2 章 视觉在各兵种中的作用</td><td>装甲板识别、能量机关、哨兵、工程、雷达、飞镖、自动步兵</td><td>理解“为什么要自瞄、为什么要反小陀螺”</td><td><code>tasks/auto_aim</code>、<code>tasks/auto_buff</code>、<code>src/standard_mpc.cpp</code></td></tr>
+      <tr><td>第 3–4 章 软件与硬件</td><td>Ubuntu、IDE、相机/镜头、运算平台、IMU、串口、CAN</td><td>知道数据从哪来、延迟从哪来</td><td><code>io/camera.*</code>、<code>io/gimbal/*</code>、<code>io/cboard.*</code></td></tr>
+      <tr><td>5.0–5.2 CV 与目标检测</td><td>OpenCV 常用算法、CNN、YOLO、Loss、注意力、Anchor-Free</td><td>看懂“灯条/装甲板怎么被找出来”</td><td><code>tasks/auto_aim/detector.cpp</code>、<code>yolos/yolov5.cpp</code></td></tr>
+      <tr><td>5.3 滤波与预测</td><td>时域/频域滤波、Kalman、粒子滤波、预测方法</td><td>目标状态平滑与提前量</td><td><code>tools/extended_kalman_filter.hpp</code>、<code>tasks/auto_aim/target.cpp</code></td></tr>
+      <tr><td>5.4 目标跟踪</td><td>光流、相关滤波、NN 跟踪</td><td>本仓库用“按检测跟踪”（track-by-detection）+ 整车 EKF</td><td><code>tasks/auto_aim/tracker.cpp</code></td></tr>
+      <tr><td><strong>5.6 三维视觉基础</strong></td><td>坐标系、针孔模型、相机标定、重投影/反投影、PnP、四元数</td><td><strong>自瞄的数学地基</strong></td><td><code>Solver</code>、<code>calibration/*</code>、<code>tools/math_tools.*</code></td></tr>
+      <tr><td>6.1 装甲板识别</td><td>传统灯条匹配 + 数字识别；CNN 检测；关键点检测</td><td>认得出、认稳定</td><td><code>Detector</code>、<code>YOLO</code>、<code>Classifier</code></td></tr>
+      <tr><td>6.3 测距与深度估计</td><td>比例法、PnP、双目、激光雷达联标、深度学习</td><td>像素 → 三维距离</td><td><code>Solver::solve</code>、<code>Solver::solve_uvl</code></td></tr>
+      <tr><td>6.4 轨迹预测与跟踪</td><td>运动学建模、超前量估计、跟踪器</td><td>打移动目标的核心</td><td><code>Target</code> 13 维 EKF、<code>Tracker</code></td></tr>
+      <tr><td>6.5 弹道模型</td><td>重力 + 空气阻力下的弹丸飞行时间与 pitch 补偿</td><td>算枪口该抬多高</td><td><code>tools/trajectory.cpp</code>（本仓库简化版无空气阻力）</td></tr>
+      <tr><td>6.6 反陀螺</td><td>状态识别、运动学建模、击打策略</td><td>高速自转目标怎么办</td><td><code>Planner</code> 的 <code>aim_center</code> + <code>spin_center_speed</code></td></tr>
+      <tr><td><strong>6.7 自瞄算法框架</strong></td><td>识别流程、线程设计、队列、与下位机通信</td><td>把模块串成完整软件</td><td><code>src/standard_mpc.cpp</code>、<code>ThreadSafeQueue</code></td></tr>
+      <tr><td>7.6 学习路线、9.2 FAQ</td><td>数学、CS、C++、OpenCV、资源</td><td>新手补齐基础</td><td>本指南附录 F</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout">
+    <span class="t">PDF 没讲、但本仓库做了的关键升级</span>
+    ① <strong>UVL 观测</strong>：不再每帧 PnP，直接用灯条像素做 4 维观测；② <strong>整车 EKF 扩展到 13 维</strong>（增加 x/y 加速度 CA 模型）；③ <strong>TinyMPC 轨迹规划器</strong>（“轨迹视角下的自瞄理论”）；④ <strong>多线程 + 时间戳对齐</strong>；⑤ <strong>仿真闭环</strong>（rm_aim_sim）。
+  </div>
+
+  <h3 id="pdf-model">1.2 相机模型与内参（PDF 5.6.2 / 5.6.3 / 5.6.4）</h3>
+  <p>相机把三维点投到二维像素，最常用的是<strong>针孔模型</strong>。相机坐标系取：<strong>x 向右、y 向下、z 沿光轴向前</strong>。一个点在相机系下的坐标为 \(P_c=(X,Y,Z)\)，则：</p>
+  <div class="formula">
+    u = f<sub>x</sub> · X / Z + c<sub>x</sub> &nbsp;&nbsp;&nbsp; v = f<sub>y</sub> · Y / Z + c<sub>y</sub>
+  </div>
+  <p>写成矩阵就是内参矩阵 K：</p>
+  <div class="formula">
+    K = [ f<sub>x</sub> &nbsp; 0 &nbsp; c<sub>x</sub> ; &nbsp; 0 &nbsp; f<sub>y</sub> &nbsp; c<sub>y</sub> ; &nbsp; 0 &nbsp; 0 &nbsp; 1 ]
+  </div>
+  <p>真实镜头还有畸变。OpenCV 用 5 个系数 <code>[k1, k2, p1, p2, k3]</code> 描述径向畸变和切向畸变。仓库的 <code>Solver</code> 从 YAML 读入 <code>camera_matrix</code>（9 个数，行优先）和 <code>distort_coeffs</code>（5 个数），交给 OpenCV 的 <code>projectPoints</code> / <code>solvePnP</code> / <code>undistortPoints</code> 使用；<strong>不需要在调用 <code>solvePnP</code> 前自己先矫正图像</strong>，把畸变参数传进去即可。</p>
+
+  <div class="grid c2">
+    <div class="card">
+      <h4>📏 重投影误差（判断标定好不好）</h4>
+      <p>把已知三维点按“标定得到的内参 + 位姿”重新投影回图像，与真实像素点的距离平均值就是重投影误差。本仓库 <code>calibrate_camera</code> 会输出它；越小越好，建议 <strong>&lt; 0.5 px</strong>（参考 <code>standard3.yaml</code> 为 0.18 px）。</p>
+    </div>
+    <div class="card">
+      <h4>🧭 反投影（理解 PnP 和 UVL 的钥匙）</h4>
+      <p>一个像素点对应的不是空间中一个点，而是从光心出发的一条射线。要确定深度，必须加约束：比例法用“已知真实尺寸”，PnP 用“多个已知相对位置的点”，UVL 用“灯条像素长度 + 整车几何”。</p>
+    </div>
+  </div>
+
+  <h3 id="pdf-pnp">1.3 测距：比例法、PnP 与 UVL</h3>
+  <p><strong>① 比例法（最直观）</strong>：如果已知物体真实长度 L 且大致正对相机，则距离 <code>d ≈ f · L / l_px</code>（<code>l_px</code> 是像素长度）。本仓库 UVL 初始化就用这个思路估算深度：</p>
+  <div class="formula">
+    d<sub>0</sub> = f<sub>y</sub> · L<sub>lightbar</sub> / l<sub>px_mean</sub>，其中 L<sub>lightbar</sub> = 56 mm
+  </div>
+  <p>对应代码：<code>Solver::solve_uvl()</code> 里的 <code>d0 = fy * LIGHTBAR_LENGTH * 2.0 / (len_left + len_right)</code>。</p>
+
+  <p><strong>② PnP（Perspective-n-Point）</strong>：装甲板四角点在“装甲板坐标系”中的 3D 坐标是已知的——小装甲宽 135 mm、大装甲宽 230 mm、灯条长 56 mm（<code>solver.cpp</code> 顶部常量）。用 4 组“3D 点 ↔ 像素点”求相机相对装甲板的旋转和平移。仓库用 <code>cv::solvePnP(..., cv::SOLVEPNP_IPPE)</code>，因为四点在同一个平面上且 <code>IPPE</code> 速度快、稳定性尚可。得到 <code>tvec</code> 后：</p>
+  <div class="formula">
+    p<sub>gimbal</sub> = R<sub>camera2gimbal</sub> · p<sub>camera</sub> + t<sub>camera2gimbal</sub> &nbsp;&nbsp;→&nbsp;&nbsp; p<sub>world</sub> = R<sub>gimbal2world</sub> · p<sub>gimbal</sub>
+  </div>
+
+  <p><strong>③ UVL（本仓库的升级）</strong>：单帧 PnP 在远距离、斜视角、角点抖动时深度和姿态噪声很大。UVL 把每条灯条变成观测量 <code>[倾角, 中心x, 中心y, 像素长度]</code>（4 维），用 EKF 维护的整车状态投影出预测观测，再用残差修正状态。也就是说：<strong>不再把一帧 PnP 的位姿当真理，而是让滤波器用更接近原始传感器量的像素几何去收敛。</strong>仓库 <code>tasks/auto_aim/uvl.*</code> 和 <code>Target::update_uvl()</code> 实现了它；初始化 <code>Solver::solve_uvl()</code> 则用“距离反解 + yaw 一维搜索 + 距离校正”，四点重投影误差 &gt; 8 px 就丢弃该帧。</p>
+
+  <h3 id="pdf-ekf">1.4 整车 EKF 与跟踪（PDF 6.4.1 / 6.4.3）</h3>
+  <p>PDF 里先以匀速模型（CV）为例介绍了卡尔曼滤波：状态、状态转移、过程噪声、观测模型。本仓库的 <code>Target</code> 更进一步，用<strong>整车状态</strong>描述一个机器人，而不是每块装甲板各自为战：</p>
+  <div class="formula">
+    x = [ x, v<sub>x</sub>, y, v<sub>y</sub>, z, v<sub>z</sub>, a, w, r, l, h, a<sub>x</sub>, a<sub>y</sub> ]<sup>T</sup>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>符号</th><th>含义</th><th>下标（EKF 向量）</th></tr></thead>
+    <tbody>
+      <tr><td>x, y, z</td><td>旋转中心在世界系下的位置</td><td>0, 2, 4</td></tr>
+      <tr><td>vx, vy, vz</td><td>旋转中心速度</td><td>1, 3, 5</td></tr>
+      <tr><td>a</td><td>当前装甲板的方位角</td><td>6</td></tr>
+      <tr><td>w</td><td>绕 z 轴的旋转角速度（小陀螺转速）</td><td>7</td></tr>
+      <tr><td>r</td><td>装甲板到旋转中心的半径</td><td>8</td></tr>
+      <tr><td>l</td><td>第二块板相对第一块板的半径差</td><td>9</td></tr>
+      <tr><td>h</td><td>两块板的高度差</td><td>10</td></tr>
+      <tr><td>ax, ay</td><td>车体系 x/y 加速度（CA 匀加速模型）</td><td>11, 12</td></tr>
+    </tbody>
+  </table></div>
+  <p>有了这个状态，任意一块装甲板在任意时刻的位置都可以通过“中心 + 半径 × 角度”算出来（<code>Target::armor_xyza_list()</code>）。<code>Tracker</code> 负责维护状态机：</p>
+  <div class="flow">
+    <div class="node"><b>lost</b><span>无目标</span></div><div class="arr">→</div>
+    <div class="node"><b>detecting</b><span>连续命中 <code>min_detect_count</code> 帧确认</span></div><div class="arr">→</div>
+    <div class="node"><b>tracking</b><span>正常跟踪，输出给 Planner</span></div><div class="arr">→</div>
+    <div class="node"><b>temp_lost</b><span>短暂丢失 <code>max_temp_lost_count</code> 帧内仍外推</span></div><div class="arr">→</div>
+    <div class="node"><b>lost</b><span>超时 / 发散 / NIS 失败过多</span></div>
+  </div>
+  <p>注意：<code>lost</code> 和 <code>detecting</code> 状态<strong>不会输出目标</strong>（见 <code>Tracker::track()</code> 末尾），所以“识别到了但不下发控制”很可能只是还没确认够帧，或 UVL 初始化误差超限、NIS 判发散。</p>
+
+  <h3 id="pdf-ballistic">1.5 弹道、提前量与反陀螺（PDF 6.4.2 / 6.5 / 6.6）</h3>
+  <h4>① 弹道模型</h4>
+  <p>PDF 6.5 讨论了加空气阻力的迭代模型；本仓库 <code>tools/trajectory.cpp</code> 采用<strong>无空气阻力</strong>的抛物线模型：已知弹速 <code>v0</code>、目标水平距离 <code>d</code>、目标高度 <code>h</code>（相对枪口），枪口需要抬高的角度 <code>θ</code> 满足：</p>
+  <div class="formula">
+    h = d · tanθ − g d² / (2 v<sub>0</sub>² cos²θ)
+  </div>
+  <p>代码把它化成关于 <code>tanθ</code> 的一元二次方程：<code>a = g d²/(2v0²)</code>，<code>b = −d</code>，<code>c = a + h</code>，判别式 <code>Δ = b² − 4ac</code>。若 <code>Δ &lt; 0</code> 则“打不到（unsolvable）”；否则取两个解中<strong>飞行时间更短</strong>的那一个，并算出 <code>fly_time = d / (v0 cosθ)</code>。重力加速度取 <code>g = 9.7833</code>。</p>
+  <div class="callout warn">
+    <span class="t">方向约定（容易搞混）</span>
+    <code>tools::Trajectory::pitch</code> <strong>抬头为正</strong>；而发给云台的 pitch 指令约定为<strong>向上为负</strong>，所以代码里是 <code>plan.pitch = -bullet_traj.pitch - pitch_offset_</code>。此外本仓库弹道未建模空气阻力，不同弹速/距离的偏差靠实测 <code>pitch_offset</code> 和调试弥补。
+  </div>
+
+  <h4>② 提前量（预测时间）</h4>
+  <p>PDF 列出了完整延迟链：相机曝光 → 图像传输 → 检测/解算 → 下位机通信 → 电机动作 → 弹链空程 → <strong>子弹飞行</strong>。其中子弹飞行时间（300–700 ms）占大头。做法是：把目标状态按总延迟时间向前预测，再算瞄准角。本仓库的对应实现：</p>
+  <ul>
+    <li><code>Planner::plan(optional&lt;Target&gt;, bullet_speed)</code>：根据 <code>|w|</code> 是否超过 <code>decision_speed</code> 选择 <code>high_speed_delay_time</code> 或 <code>low_speed_delay_time</code>，先 <code>target.predict(now + delay)</code>；</li>
+    <li><code>Planner::plan(Target, bullet_speed)</code>：用最近装甲板的水平距离算一发 <code>Trajectory</code>，拿到 <code>fly_time</code> 后再 <code>target.predict(fly_time)</code>；</li>
+    <li><code>get_trajectory()</code>：在 <code>[-0.5s, +0.5s]</code> 的 100 个时间点上反复预测目标并算“该时刻应瞄准的 yaw/pitch”，生成参考轨迹。</li>
+  </ul>
+
+  <h4>③ 反小陀螺</h4>
+  <p>PDF 6.6：小陀螺时装甲板不断切换，若一直追最近装甲板，云台会左右大幅摆动、命中率下降。仓库策略（<code>planner.cpp</code>）：当 <code>|w| &gt; spin_center_speed</code> 且目标有 4 块装甲时，进入 <code>center_mode</code>——<strong>云台瞄准旋转中心</strong>，只有当某块装甲板的预测方位扫过瞄准线、角误差小于 <code>spin_fire_thresh</code> 时才开火。参数在 <code>configs/irayple_mpc.yaml</code>：<code>spin_center_speed: 3.0</code>（rad/s）、<code>spin_fire_thresh: 0.06</code>（rad ≈ 3.4°）。</p>
+
+  <h3 id="pdf-mpc">1.6 轨迹视角与 MPC（PDF 之外，本仓库的核心创新）</h3>
+  <p>仓库 README 第 4 章提出“轨迹视角下的自瞄理论”，这是理解 <code>Planner</code> 的关键：</p>
+  <div class="formula">
+    yaw<sub>shoot</sub>(t) = yaw<sub>target</sub>(t + t<sub>fly</sub>)
+  </div>
+  <ul>
+    <li><strong>目标轨迹</strong> <code>yaw_target(t)</code>：未来每个时刻最近装甲板相对云台的方位角；</li>
+    <li><strong>射击轨迹</strong> <code>yaw_shoot(t)</code>：把目标轨迹提前 <code>t_fly</code>（这就是“提前量”）；</li>
+    <li><strong>云台轨迹</strong> <code>yaw_gimbal(t)</code>：云台实际能跟出来的角度曲线；</li>
+    <li><strong>命中条件</strong>：云台轨迹与射击轨迹的偏差小于半个装甲板的角宽度；如果完全重合，则任意时刻开火都能命中。</li>
+  </ul>
+  <p>但云台有最大加速度，目标轨迹在小陀螺换板时会<strong>突变</strong>，直接跟随会超调/滞后。于是 <code>Planner</code> 做两件事：</p>
+  <ol>
+    <li><strong>轨迹规划</strong>：在“不超过云台最大加速度”的约束下，优化出一条尽量贴近射击轨迹、且在换板前提前减速的平滑轨迹（用 TinyMPC 解二次规划，实测 &lt; 1 ms）；</li>
+    <li><strong>开火决策</strong>：查询未来 <code>t_fire</code>（代码里是当前时刻 +20 ms）处，规划轨迹与射击轨迹的偏差是否小于阈值 <code>fire_thresh</code>；小则开火。</li>
+  </ol>
+  <div class="callout">
+    <span class="t">注意：这里的 MPC 不是闭环控制器</span>
+    它不接收云台实际状态作为反馈，而是作为<strong>轨迹规划求解器</strong>，输出 yaw/pitch 的位置、速度、加速度前馈，由下位机做底层闭环。README 里明确提到，直接把它当闭环控制器下发力矩，在自身小陀螺时效果反而不如现有下位机方案。
+  </div>
+
+  <h3 id="pdf-notes">1.7 PDF 精读建议：哪些先吃透，哪些先跳过</h3>
+  <div class="grid c3">
+    <div class="card">
+      <h4>✅ 必须吃透（直接决定自瞄成败）</h4>
+      <ul class="small">
+        <li>5.6.1–5.6.4：坐标系、针孔模型、相机标定、重投影、PnP 与四元数；</li>
+        <li>6.3.1：比例法测距与 PnP 的利弊；</li>
+        <li>6.4.1–6.4.2：状态建模、延迟链与提前量；</li>
+        <li>6.5：弹道补偿（理解重力/空气阻力）；</li>
+        <li>6.7：自瞄模块划分、线程与下位机通信。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>🟡 建议选读（扩展视野）</h4>
+      <ul class="small">
+        <li>5.2：CNN/YOLO/损失函数（想训模型/改网络再细看）；</li>
+        <li>6.1：装甲板传统识别与关键点检测；</li>
+        <li>6.6：反陀螺状态识别与击打策略；</li>
+        <li>第 2 章：各兵种的作用，帮助理解需求。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>⏭️ 初学可先跳过</h4>
+      <ul class="small">
+        <li>5.2.6.6 注意力机制 / ViT 细节；</li>
+        <li>5.5.4 SIFT/SURF/ORB 等特征点数学推导；</li>
+        <li>5.6.6 点云与 PCL；</li>
+        <li>6.2 能量机关、6.8 雷达、6.9 飞镖（先专注装甲板自瞄）。</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout warn">
+    <span class="t">PDF 写于 2022 年，和本仓库有代差</span>
+    PDF 中弹道模型包含空气阻力、决策器多为分段经验逻辑；本仓库是 2025 赛季实现：观测用 <strong>UVL（无 PnP）</strong>、EKF 扩到 <strong>13 维（CA 模型）</strong>、决策用 <strong>TinyMPC 轨迹规划</strong>，弹道简化为无空气阻力解析解。<strong>原理以 PDF 打底，落地以本仓库代码与配置为准。</strong>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="repo">
+  <h2><span class="num">2</span>仓库代码地图与数据流</h2>
+  <p class="lead">这一章把“PDF 里的概念”映射到“仓库里的文件”。建议打开 VS Code，边看本章边在对应文件里跳转。</p>
+
+  <h3 id="repo-files">2.1 目录结构与关键类</h3>
+  <div class="tree">
+<span class="h">sp_vision_25/</span>
+├── <span class="h">configs/</span>
+│   ├── irayple_mpc.yaml        <span class="c"># ★ 本车自瞄配置（iRAYPLE + MC02 + MPC）</span>
+│   ├── irayple.yaml            <span class="c"># 普通相机画面配置（50ms 曝光/8fps 低噪版）</span>
+│   ├── irayple_armor.yaml      <span class="c"># 装甲板检测测试配置</span>
+│   ├── calibration.yaml        <span class="c"># 标定板参数 + hikrobot/CBoard（需为 irayple 新建）</span>
+│   └── standard3.yaml          <span class="c"># hikrobot 参考配置（可看标定结果长什么样）</span>
+├── <span class="h">calibration/</span>
+│   ├── capture.cpp             <span class="c"># 旧 CBoard 采集（hikrobot/CAN）</span>
+│   ├── capture_irayple.cpp     <span class="c"># ★ iRAYPLE + MC02 标定采集（jpg + 四元数 txt）</span>
+│   ├── calibrate_camera.cpp    <span class="c"># 通用内参标定（10×7 圆点板）</span>
+│   ├── calibrate_handeye.cpp   <span class="c"># 通用手眼外参（calibrateHandEye）</span>
+│   ├── calibrate_robotworld_handeye.cpp <span class="c"># 通用手眼 + 标定板世界位姿/距离</span>
+│   └── calibrate_irayple.cpp   <span class="c"># ★ iRAYPLE 综合标定（intrinsics / handeye / robotworld）</span>
+├── <span class="h">io/</span>
+│   ├── camera.*                <span class="c"># 相机抽象：mindvision / hikrobot / irayple</span>
+│   ├── irayple/                <span class="c"># iRAYPLE GigE 驱动</span>
+│   ├── gimbal/                 <span class="c"># ★ MC02 串口云台 + 协议（四元数/状态/控制）</span>
+│   ├── cboard.*                <span class="c"># 旧 CBoard CAN 接口（legacy）</span>
+│   └── sim/                    <span class="c"># rm_aim_sim 仿真通信</span>
+├── <span class="h">tasks/auto_aim/</span>
+│   ├── detector.*              <span class="c"># 传统灯条检测器（阈值/几何/分类）</span>
+│   ├── yolo.* / yolos/*        <span class="c"># YOLOv5/v8/v11 OpenVINO 检测</span>
+│   ├── armor.*                 <span class="c"># 装甲板数据结构（四点、颜色、编号、大小、优先级）</span>
+│   ├── solver.*                <span class="c"># PnP / UVL 初始化 / 重投影</span>
+│   ├── uvl.*                   <span class="c"># UVL 观测模型（灯条 4 维观测 + 雅可比）</span>
+│   ├── target.*                <span class="c"># ★ 13 维整车 EKF 状态</span>
+│   ├── tracker.*               <span class="c"># ★ 状态机 + 目标管理</span>
+│   ├── planner/planner.*       <span class="c"># ★ TinyMPC 轨迹规划（MPC 版主程序用）</span>
+│   ├── aimer.* / shooter.*     <span class="c"># 旧版决策链（standard 用）</span>
+│   └── multithread/            <span class="c"># 多线程推理版（mt_standard 等）</span>
+├── <span class="h">tools/</span>
+│   ├── trajectory.*            <span class="c"># ★ 抛物线弹道（飞行时间 + 抬头角）</span>
+│   ├── extended_kalman_filter.hpp <span class="c"># EKF + NIS 统计</span>
+│   ├── math_tools.*            <span class="c"># 欧拉角/四元数/坐标工具</span>
+│   ├── plotter.*               <span class="c"># UDP JSON → PlotJuggler(9870)</span>
+│   ├── recorder.*              <span class="c"># 视频+四元数录制（离线复盘）</span>
+│   └── thread_safe_queue.hpp   <span class="c"># 线程安全队列</span>
+├── <span class="h">src/</span>
+│   ├── standard_mpc.cpp        <span class="c"># ★ 实车无窗口版（MC02 + Planner）</span>
+│   ├── auto_aim_debug_mpc.cpp  <span class="c"># ★ 实车调试版（窗口 + CSV + Plotter）</span>
+│   ├── standard.cpp            <span class="c"># 旧版（CBoard + Aimer/Shooter）</span>
+│   └── standard_sim.cpp / auto_aim_debug_mpc_sim.cpp <span class="c"># 仿真闭环</span>
+├── <span class="h">tests/</span>
+│   ├── camera_test.cpp         <span class="c"># 看画面 + FPS</span>
+│   ├── camera_detect_test.cpp  <span class="c"># 检测画面（YOLO / 传统）</span>
+│   ├── gimbal_mc02_comm_test.cpp <span class="c"># MC02 串口通信测试</span>
+│   ├── handeye_test.cpp        <span class="c"># 旧 CBoard 手眼网格验证</span>
+│   └── calib_test_irayple.cpp  <span class="c"># ★ iRAYPLE 标定测试（board 内参 / grid 外参网格）</span>
+│   └── planner_test*.cpp       <span class="c"># 规划器测试</span>
+├── <span class="h">scripts/</span>
+│   ├── mc02_parse.py           <span class="c"># 解析 MC02 rx/tx 原始二进制</span>
+│   └── sim_*.sh                <span class="c"># 仿真启动/停止/测试脚本</span>
+└── <span class="h">docs/</span>
+    ├── uvl_observation.md      <span class="c"># UVL 观测详解</span>
+    └── sim_integration.md      <span class="c"># 仿真接入说明</span>
+  </div>
+
+  <h3>2.2 关键类与职责表</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>类 / 文件</th><th>输入</th><th>输出</th><th>核心逻辑</th></tr></thead>
+    <tbody>
+      <tr><td><code>io::Camera</code></td><td>YAML 的相机参数</td><td><code>cv::Mat</code> 图像 + <code>timestamp</code></td><td>按 <code>camera_name</code> 选择驱动；irayple 支持曝光/增益/帧率/序列号</td></tr>
+      <tr><td><code>io::Gimbal</code></td><td>MC02 串口</td><td>四元数 <code>q(t)</code>、<code>GimbalState</code>（yaw/pitch/vel/弹速/弹数/颜色）</td><td>独立读线程解码 0x5A 帧；<code>q(t)</code> 按图像时间戳 slerp 插值；<code>send()</code> 下发控制帧</td></tr>
+      <tr><td><code>auto_aim::YOLO</code></td><td>BGR 图像</td><td><code>std::list&lt;Armor&gt;</code></td><td>可选 ROI、OpenVINO 推理（v5/v8/v11）、后处理/YOLO 与传统检测器融合</td></tr>
+      <tr><td><code>auto_aim::Detector</code></td><td>BGR 图像</td><td>装甲板列表</td><td>颜色掩码/灰度二值化 → 轮廓 → 灯条几何筛选 → 配对 → 分类器</td></tr>
+      <tr><td><code>auto_aim::Solver</code></td><td><code>Armor</code> + 配置</td><td>装甲板三维位姿/世界坐标/重投影</td><td><code>solve()</code> PnP；<code>solve_uvl()</code> UVL 初始化；<code>set_R_gimbal2world(q)</code></td></tr>
+      <tr><td><code>auto_aim::Tracker</code></td><td>装甲板列表 + 时间</td><td><code>std::list&lt;Target&gt;</code></td><td>颜色过滤、排序、状态机、NIS 发散检测</td></tr>
+      <tr><td><code>auto_aim::Target</code></td><td>单块 <code>Armor</code></td><td>13 维 EKF 状态</td><td><code>predict()</code>/<code>update()</code>（PnP 观测）/<code>update_uvl()</code>（灯条 UVL 观测）</td></tr>
+      <tr><td><code>auto_aim::UvlModel</code></td><td>整车状态 + 相机外参上下文</td><td>UVL 预测值/灯条端点像素/雅可比</td><td>状态 → 装甲位姿 → 灯条端点 → 像素；数值差分求雅可比</td></tr>
+      <tr><td><code>auto_aim::Planner</code></td><td><code>Target</code> + 弹速</td><td><code>Plan</code>（yaw/pitch + vel/acc + fire）</td><td>弹道 + 预测轨迹 + TinyMPC yaw/pitch 独立求解 + 开火判断</td></tr>
+      <tr><td><code>auto_aim::Aimer</code> / <code>Shooter</code></td><td>目标 + 时间 + 弹速</td><td><code>io::Command</code> / 开火 bool</td><td>旧版：迭代飞行时间 + 分段开火容差（<code>standard</code> 用）</td></tr>
+      <tr><td><code>tools::Trajectory</code></td><td>弹速、水平距离、高度差</td><td><code>pitch</code>、<code>fly_time</code>、<code>unsolvable</code></td><td>抛物线一元二次方程求最小飞行时间解</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="repo-flow">2.3 主程序逐行流程</h3>
+  <h4><code>src/standard_mpc.cpp</code>（实车版）</h4>
+  <ol class="steps">
+    <li><b>创建对象</b>
+      <code>tools::Exiter</code>、<code>tools::Plotter</code>、<code>tools::Recorder</code>、<code>io::Gimbal gimbal(config_path)</code>、<code>io::Camera camera(config_path)</code>、<code>auto_aim::YOLO yolo(config_path, false)</code>、<code>Solver</code>、<code>Tracker</code>、<code>Planner</code>，以及打符模块（<code>Buff_Detector</code> 等，即使不用打符也会构造，所以配置里必须有 <code>model</code>、<code>fire_gap_time</code>、<code>predict_time</code>）。
+    </li>
+    <li><b>启动规划线程 <code>plan_thread</code></b>
+      循环等待：目标队列非空且 <code>mode == AUTO_AIM</code> 时，取 <code>gimbal.state().bullet_speed</code>，调用 <code>planner.plan(target, bullet_speed)</code>，把 <code>plan.control/fire/yaw/yaw_vel/yaw_acc/pitch/pitch_vel/pitch_acc</code> 通过 <code>gimbal.send(...)</code> 发给下位机。控制状态切换时打日志 <code>[AutoAim] 目标已确认…</code> / <code>无有效目标…</code>。
+    </li>
+    <li><b>主循环：取图像与四元数</b>
+      <code>camera.read(img, t)</code> → <code>auto q = gimbal.q(t)</code>（把 MC02 上报的四元数按图像时间戳插值）→ <code>recorder.record(img, q, t)</code> → <code>solver.set_R_gimbal2world(q)</code>。
+    </li>
+    <li><b>自瞄模式：检测 → 跟踪 → 入队</b>
+      <code>auto armors = yolo.detect(img); auto targets = tracker.track(armors, t);</code> 有目标就把 <code>targets.front()</code> 推入 <code>target_queue</code>（容量 1，覆盖旧值），否则推 <code>nullopt</code>。
+    </li>
+    <li><b>非自瞄模式</b>
+      打符模式走 <code>buff_detector/buff_solver/buff_aimer</code>；否则每轮发一帧 <code>mode=0</code>（不控制）保活。
+    </li>
+    <li><b>退出</b>
+      <code>quit = true</code> 并 join 规划线程，再补发一帧 <code>control=false</code>。
+    </li>
+  </ol>
+
+  <h4><code>src/auto_aim_debug_mpc.cpp</code>（调试版）多做了什么</h4>
+  <div class="grid c2">
+    <div class="card">
+      <h4>🖼️ 两个窗口</h4>
+      <p><code>detection</code>（640×512）：检测框 + 颜色/编号/大小/置信度；<code>reprojection</code>（640×512）：绿框 = 跟踪到的所有装甲板重投影，红框 = <code>planner.debug_xyza</code> 瞄准点。按 <code>q</code> 退出。</p>
+    </div>
+    <div class="card">
+      <h4>📊 监控数据</h4>
+      <p>规划线程每 10 ms 通过 <code>tools::Plotter</code> 发 JSON 到 UDP <code>127.0.0.1:9870</code>；设置环境变量 <code>SP_MON_CSV=/tmp/mpc.csv</code> 会同时写 CSV 文件。</p>
+    </div>
+  </div>
+  <p class="small muted">Plotter 的 key 包括：<code>t, gimbal_yaw, gimbal_yaw_vel, gimbal_pitch, gimbal_pitch_vel, target_yaw, target_pitch, plan_yaw, plan_yaw_vel, plan_yaw_acc, plan_pitch, plan_pitch_vel, plan_pitch_acc, fire, center_aim, fired, target_x, target_vx, target_y, target_vy, target_z, target_vz, target_a, target_r, target_l, target_h, last_id, w</code>。</p>
+
+  <h3 id="repo-coord">2.4 坐标变换链（必须背下来）</h3>
+  <div class="flow">
+    <div class="node"><b>相机系 C</b><span>x 右 / y 下 / z 沿光轴向前</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b><code>R_camera2gimbal</code> + <code>t_camera2gimbal</code></b><span>手眼外参（标定得到）</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>云台系 G</b><span>x 前 / y 左 / z 上</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b><code>R_gimbal2world</code></b><span><code>R_g2iᵀ · q · R_g2i</code>（四元数 + 安装关系）</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>世界系 W</b><span>水平面原点在云台旋转轴，z 向上</span></div>
+  </div>
+  <div class="formula">
+    p<sub>gimbal</sub> = R<sub>camera2gimbal</sub> · p<sub>camera</sub> + t<sub>camera2gimbal</sub><br>
+    R<sub>gimbal2world</sub> = R<sub>gimbal2imubody</sub><sup>T</sup> · R<sub>imubody2imuabs</sub>(q) · R<sub>gimbal2imubody</sub><br>
+    p<sub>world</sub> = R<sub>gimbal2world</sub> · p<sub>gimbal</sub>
+  </div>
+  <p>反向（重投影时用）：<code>R_world2camera = R_camera2gimbalᵀ · R_gimbal2worldᵀ</code>，<code>t_world2camera = -R_camera2gimbalᵀ · t_camera2gimbal</code>，见 <code>Solver::reproject_armor()</code> 与 <code>world2pixel()</code>。</p>
+  <div class="callout warn">
+    <span class="t">占位外参长什么样</span>
+    <code>configs/irayple_mpc.yaml</code> 里 <code>R_camera2gimbal: [0,0,1, -1,0,0, 0,-1,0]</code> 表示“相机光轴 z → 云台前向 x，相机 x 右 → 云台 -y，相机 y 下 → 云台 -z”，这是理想的安装朝向；<code>t_camera2gimbal: [0,0,0]</code> 表示先忽略相机到云台旋转中心的平移。<strong>真实车必须标出 R 的安装偏角和 t 的厘米级偏移。</strong>
+  </div>
+
+  <h3 id="repo-thread">2.5 线程、队列与通信</h3>
+  <div class="flow vertical">
+    <div class="node"><b>主线程（相机 + 检测 + 跟踪）</b><span><code>camera.read</code> → <code>yolo.detect</code> → <code>tracker.track</code> → push 到容量 1 的 <code>target_queue</code>，循环频率受相机帧率限制（92 fps 理论上限）</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>规划线程（<code>plan_thread</code>）</b><span><code>planner.plan</code> → <code>gimbal.send</code>，每 10 ms 执行一次（≈100 Hz），远高于相机帧率，可重复发送最新目标</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b><code>io::Gimbal::read_thread</code></b><span>持续读 MC02 串口 → 解码 → 写队列；<code>q(t)</code> 用时间戳在队列中定位并 slerp</span></div>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>机制</th><th>实现位置</th><th>目的</th></tr></thead>
+    <tbody>
+      <tr><td>四元数时间对齐</td><td><code>Gimbal::q(t)</code>（<code>io/gimbal/gimbal.cpp</code>）</td><td>用图像时间戳插值出该帧曝光时刻的云台姿态，避免“用旧姿态算新图像”</td></tr>
+      <tr><td>图像-四元数录制</td><td><code>tools::Recorder::record(img, q, t)</code></td><td>保存 <code>records/</code> 视频 + <code>.txt</code>（时间戳+四元数），用于离线复现</td></tr>
+      <tr><td>目标队列</td><td><code>ThreadSafeQueue&lt;std::optional&lt;Target&gt;, true&gt;(1)</code></td><td>最新帧覆盖旧帧，规划线程永远拿最新目标，避免延迟累积</td></tr>
+      <tr><td>串口独占锁</td><td><code>Gimbal::acquire_port_lock()</code>（<code>flock</code>）</td><td>防止两个程序同时读同一个 tty 导致“device disconnected?”刷屏</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="deploy">
+  <h2><span class="num">3</span>从零部署：从编译到跑通</h2>
+  <div class="callout danger">
+    <span class="t">安全第一</span>
+    接上云台和发射机构后，任何会下发控制的程序（<code>standard_mpc</code>、<code>auto_aim_debug_mpc</code>、带 <code>--send-mode=1/2</code> 的测试、<code>planner_test</code>）都可能让云台突然转动或开火。调试时请把车架空/拆掉弹丸/关闭发射电源，或把 <code>fire_thresh: 0</code> 与 <code>spin_fire_thresh: 0</code> 临时都设为 0 来禁止开火（普通模式与中心瞄准模式的开火判据都不会成立）。
+  </div>
+
+  <h3 id="deploy-env">3.1 硬件准备、环境依赖与编译</h3>
+  <h4>硬件清单</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>部件</th><th>本车对应</th><th>确认方法</th></tr></thead>
+    <tbody>
+      <tr><td>运算平台</td><td>NUC / 小电脑（Ubuntu 22.04 或 24.04）</td><td><code>lsb_release -a</code>、<code>lscpu</code></td></tr>
+      <tr><td>相机</td><td>iRAYPLE A3138CG000（GigE，1280×1024@92fps）</td><td>网口 LOWER_UP + <code>ping</code> 相机 IP；<code>camera_test</code> 出图</td></tr>
+      <tr><td>镜头</td><td>按配置曝光/视场选型；锁紧螺丝</td><td>标定后不可再动焦距/光圈</td></tr>
+      <tr><td>下位机</td><td>MC02（STM32 USB 虚拟串口，0x5A 协议）</td><td><code>ls -l /dev/serial/by-id/</code></td></tr>
+      <tr><td>串口权限</td><td>当前用户在 <code>dialout</code> 组</td><td><code>groups</code>；不是的话 <code>sudo usermod -aG dialout $USER</code> 后重新登录</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>依赖（CMakeLists.txt）</h4>
+  <p>OpenCV、fmt、Eigen3、spdlog、yaml-cpp、nlohmann_json、OpenVINO（<code>CMakeLists.txt</code> 里默认路径是 <code>$HOME/.local/opt/l_openvino_toolkit_ubuntu24_2024.6.0...</code>，按实际修改或用 <code>-DOpenVINO_DIR=...</code>）、以及串口库（<code>io/serial</code> 内置）。安装命令可参考 <code>readme.md</code> 3.2 节。</p>
+
+  <h4>编译</h4>
+  <pre><code>cd /home/liu/vision_sp_25
+cmake -B build
+cmake --build build -j$(nproc)
+# 或者只编译本次需要的目标：
+cmake --build build --target standard_mpc auto_aim_debug_mpc \
+  camera_test camera_detect_test gimbal_mc02_comm_test \
+  capture_irayple calibrate_irayple calib_test_irayple -j8</code></pre>
+  <div class="callout warn">
+    <span class="t">OpenVINO 设备坑</span>
+    <code>configs/irayple_mpc.yaml</code> 当前 <code>device: CPU</code>。如果机器没有 OpenVINO GPU 插件却写 <code>device: GPU</code>，程序会直接 core dump。先用 <code>CPU</code> 跑通，再视情况启用 GPU。
+  </div>
+
+  <h3 id="deploy-camera">3.2 相机与 MC02 串口链路</h3>
+  <h4>① 相机</h4>
+  <pre><code># 查看网卡与相机连通性（网卡名按实际改）
+ip -br link show enx00e04c424d98
+ping -c 1 192.168.31.88
+
+# 看普通画面 + 实时 FPS（按 q 退出；同一时刻只能有一个程序占用相机）
+./build/camera_test --config-path=configs/irayple.yaml --display</code></pre>
+  <ul>
+    <li>正常应看到 1280×1024 画面，标题/左上角显示 FPS（<code>irayple.yaml</code> 是 50ms 曝光 / 8fps 低噪版；<code>irayple_mpc.yaml</code> 是 10ms / 3dB / 92fps 高帧率版）。</li>
+    <li>退出请用 <code>q</code> 或 <code>Ctrl+C</code>，<strong>不要 <code>kill -9</code></strong>，否则相机可能残留取流状态，下次启动需等约 1.6 s 自动重连。</li>
+    <li>高帧率模式下曝光必须 ≤ 10.8 ms（92 fps 帧周期约 10.9 ms）；缩短曝光会变暗，可补光或提高 gain，但 gain 越高噪点越多。</li>
+  </ul>
+
+  <h4>② MC02 串口（安全测试：只收不发）</h4>
+  <pre><code># 确认 by-id 稳定路径与当前配置一致
+ls -l /dev/serial/by-id/
+# 应看到 usb-STMicroelectronics_STM32_Virtual_ComPort_...-if00
+
+# 纯接收测试（云台不会动）
+./build/gimbal_mc02_comm_test --config=configs/irayple_mpc.yaml --duration=5
+
+# 想把原始收发存盘分析
+./build/gimbal_mc02_comm_test --port=/dev/ttyACM1 --duration=5 \
+  --send-mode=0 --send-rate=50 --print-every=100 --dump=/tmp/mc02_rx.bin --dump-tx=/tmp/mc02_tx.bin
+python3 scripts/mc02_parse.py /tmp/mc02_rx.bin --csv /tmp/mc02_rx.csv</code></pre>
+  <p>正常输出应包含：接收字节数、有效帧数与帧率、长度/命令/CRC8/CRC16/解码错误数、最近一帧的 <code>color</code>、四元数、<code>yaw/pitch</code>、子弹速度与发射计数。<strong>任何“两个程序同时占用串口”都会导致 read failed 刷屏</strong>；本仓库已用 <code>flock</code> 独占锁保护，第二个实例会直接退出并提示“串口已被另一个进程占用”。</p>
+
+  <h3 id="deploy-detect">3.3 装甲板检测调通</h3>
+  <pre><code># 默认 YOLO 后端（与 standard_mpc 一致）
+./build/camera_detect_test configs/irayple_armor.yaml
+
+# 传统灯条 + 分类器后端
+./build/camera_detect_test configs/irayple_armor.yaml -t=true
+
+# 离线单图检测（不打开相机）
+./build/camera_detect_test configs/irayple_armor.yaml \
+  --image=/path/to/frame.png --output=/tmp/armor_detect_image.png</code></pre>
+  <ul>
+    <li>窗口里按 <code>s</code> 保存带检测结果的截图到 <code>/tmp/armor_detect_*.png</code>，按 <code>q</code>/<code>Esc</code> 退出。</li>
+    <li><strong>先确认 <code>enemy_color</code></strong>：打红方设 <code>"red"</code>，打蓝方设 <code>"blue"</code>。颜色不对，Tracker 会把所有装甲板过滤掉（表现为“识别到但不下发”）。</li>
+    <li>如果只要求检测框、不要求编号分类，可把 <code>relax_type_check</code> 设为 <code>true</code>（当前 <code>irayple_mpc.yaml</code> 已开启，且 <code>relax_force_infantry: true</code> 统一按小装甲处理）。</li>
+    <li>当前 <code>irayple_mpc.yaml</code> 的 <code>min_confidence: 0.35</code>、<code>threshold: 150</code>、<code>lightbar_color_mask: true</code> 是针对这台车暗光/光晕环境调过的经验值；换场地/补光后应重新评估。</li>
+  </ul>
+
+  <h3 id="deploy-calib">3.4 内参 / 外参标定流程（iRAYPLE 专用工具；原理见第 4 章）</h3>
+  <div class="callout">
+    <span class="t">已提供 iRAYPLE + MC02 专用标定工具</span>
+    配置：<code>configs/calibration_irayple.yaml</code>（标定板 + 相机 + MC02 + 网格参数 + 占位内外参）。工具：<code>capture_irayple</code>（采 jpg + MC02 四元数 txt，<code>--no-gimbal=true</code> 可只采图）、<code>calibrate_irayple</code>（<code>--mode=intrinsics/handeye/robotworld</code>）、<code>calib_test_irayple</code>（<code>--mode=board/grid</code>）。旧的 <code>capture.cpp</code> / <code>handeye_test</code> 仍是 CBoard 链路，保留给 hikrobot 旧车。
+    <br><span class="small muted">命令行请用 <code>--key=value</code>（或 <code>-x=value</code>）写法，例如 <code>--config-path=... --mode=intrinsics</code>。</span>
+  </div>
+  <ol class="steps">
+    <li><b>编译工具</b>
+      <pre><code>cmake --build build --target capture_irayple calibrate_irayple calib_test_irayple -j8</code></pre>
+    </li>
+    <li><b>采内参图片（20–30 张）</b>
+      10×7 圆点标定板，圆心距 40 mm；覆盖画面中心/四角、不同距离与倾角，保持 1280×1024 原始分辨率，避免过曝/拖影。
+      <pre><code>./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_calib --no-gimbal=true</code></pre>
+      窗口内按 <code>s</code> 保存（必须识别到圆点板），<code>q</code>/<code>Esc</code> 退出。<code>capture_irayple</code> 从 yaml 读标定板行列数，不再写死 10×7。
+    </li>
+    <li><b>标内参</b>
+      <pre><code>./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_calib --mode=intrinsics</code></pre>
+      输出 <code>camera_matrix</code> / <code>distort_coeffs</code> 与每张图的误差排行；把结果复制进 <code>configs/calibration_irayple.yaml</code> 与 <code>configs/irayple_mpc.yaml</code>；重投影误差目标 <strong>&lt; 0.5 px</strong>。
+    </li>
+    <li><b>确认 <code>R_gimbal2imubody</code></b>
+      接上 MC02 后运行 <code>capture_irayple</code>（不加 <code>--no-gimbal=true</code>）：画面左上会显示 MC02 四元数的 <code>yaw/pitch/roll</code>，手动转云台检查符号和轴是否与物理运动一致；不一致就先改 <code>R_gimbal2imubody</code>。
+    </li>
+    <li><b>采外参数据（15–30 组：jpg + txt）</b>
+      标定板固定在墙上/架子上不动，只转动云台到不同姿态（yaw 和 pitch 都要有变化）；用<strong>单独目录</strong>采集：
+      <pre><code>./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_handeye</code></pre>
+      每组按 <code>s</code> 同时保存 <code>i.jpg</code> + <code>i.txt</code>（四元数 wxyz，来自 MC02，与运行时同一来源）。
+    </li>
+    <li><b>标外参</b>
+      <pre><code>./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_handeye --mode=handeye
+# 或同时估计标定板世界位姿/距离（交叉验证）
+./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_handeye --mode=robotworld</code></pre>
+      把输出的 <code>R_gimbal2imubody</code>、<code>R_camera2gimbal</code>、<code>t_camera2gimbal</code> 写入 <code>configs/calibration_irayple.yaml</code> 与 <code>configs/irayple_mpc.yaml</code>。检查“相机同理想情况的偏角 yaw/pitch/roll”应很小，<code>|t_camera2gimbal|</code> 应为厘米级且与物理安装一致。
+    </li>
+    <li><b>标定测试</b>
+      <pre><code># 内参测试：离线单图 / 实时相机（不需要 MC02）
+./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml \
+  --mode=board --image=assets/img_irayple_calib/1.jpg --output=/tmp/irayple_board_check.png
+./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=board
+
+# 外参测试：世界地面网格叠加（需要 MC02；网格应贴合真实地面/标定板）
+./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=grid</code></pre>
+      也可以继续用 <code>auto_aim_debug_mpc</code> 的 <code>reprojection</code> 窗口与 2 m/4 m 已知距离交叉验证；标定完成后把 <code>observation</code> 从 <code>pnp</code> 改成 <code>uvl</code>，确认日志 <code>[Solver] UVL 初始化: ... 四点误差=...</code> 小于 8 px。
+    </li>
+  </ol>
+
+  <h3 id="deploy-run">3.5 闭环调试与实车运行</h3>
+  <h4>调试版（带窗口 + 监控）</h4>
+  <pre><code># 先清理占用相机/串口的旧进程（同一时刻只能一个相机程序）
+pkill -INT -f 'build/auto_aim_debug_mpc' 2>/dev/null || true
+pkill -INT -f 'build/standard_mpc' 2>/dev/null || true
+pkill -INT -f 'build/camera_detect_test' 2>/dev/null || true
+pkill -INT -x camera_test 2>/dev/null || true
+
+# 前台运行（GNOME 终端）
+env QT_QPA_PLATFORM=xcb QT_FONT_DPI=96 QT_SCALE_FACTOR=1 \
+  QT_AUTO_SCREEN_SCALE_FACTOR=0 QT_ENABLE_HIGHDPI_SCALING=0 \
+  ./build/auto_aim_debug_mpc configs/irayple_mpc.yaml
+
+# 需要保存监控数据时
+SP_MON_CSV=/tmp/mpc.csv MC02_DUMP_DIR=/tmp/mc02_run \
+  ./build/auto_aim_debug_mpc configs/irayple_mpc.yaml</code></pre>
+  <p>正常日志应出现：<code>[Gimbal] protocol: mc02, port: ...</code>、<code>[iRAYPLE] 取流已启动</code>、<code>[Tracker] 观测模型: ...</code>、<code>[Tracker] state: ...</code>、<code>[AutoAim] 目标已确认，下发云台目标数据: yaw=... pitch=... fire=...</code>。通讯单位为 <strong>rad、rad/s、rad/s²</strong>。</p>
+
+  <h4>实车版（无窗口）</h4>
+  <pre><code>setsid -f ./build/standard_mpc configs/irayple_mpc.yaml \
+  > /tmp/irayple_mpc.log 2>&1 < /dev/null
+pgrep -af 'build/standard_mpc' || echo stopped
+tail -f /tmp/irayple_mpc.log</code></pre>
+  <p>退出用 <code>pkill -INT -f 'build/standard_mpc'</code>，等待 0.1–1 s 确认相机正常停流，不要 <code>kill -9</code>。</p>
+
+  <h4>实弹前最后一步：调 <code>yaw_offset</code> / <code>pitch_offset</code></h4>
+  <ol>
+    <li>先把 <code>fire_thresh</code> 和 <code>spin_fire_thresh</code> 都设 0（禁止开火）或低于下位机开火权限，让云台稳定对准固定靶；</li>
+    <li>在 2 m、4 m 等距离对固定靶试射，观察弹着点：偏左/右调 <code>yaw_offset</code>，偏高/低调 <code>pitch_offset</code>（单位：度）；</li>
+    <li>注意这两个量是“机械/弹道安装偏差”的综合补偿，不同车不同，不能照抄 <code>standard3.yaml</code> 的 2 / 6.5；</li>
+    <li>确认弹速 <code>bullet_speed</code> 由 MC02 正确上报（<code>gimbal_mc02_comm_test</code>），异常时 Planner 会把 &lt;10 或 &gt;25 的弹速兜底为 22 m/s。</li>
+  </ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="calibration">
+  <h2><span class="num">4</span>内参、外参与安装方向</h2>
+  <p class="lead">这一章回答你最开始的问题：<strong>内参外参到底怎么确定？</strong>记住三句话：内参靠标定板图像、外参靠“标定板图像 + 同步四元数”、<code>R_gimbal2imubody</code> 靠看云台转动方向。三者顺序不能乱：先内参，再确认 IMU 安装，最后手眼外参。</p>
+
+  <h3>4.1 相机内参：<code>camera_matrix</code> 与 <code>distort_coeffs</code></h3>
+  <h4>要确定哪些数</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>配置键</th><th>格式 / 单位</th><th>物理意义</th></tr></thead>
+    <tbody>
+      <tr><td><code>camera_matrix</code></td><td>9 个数，行优先：<code>[fx,0,cx, 0,fy,cy, 0,0,1]</code>，单位像素</td><td>fx/fy：焦距折算到像素；cx/cy：主点（光轴与像平面交点）</td></tr>
+      <tr><td><code>distort_coeffs</code></td><td>5 个数：<code>[k1,k2,p1,p2,k3]</code></td><td>径向畸变 k1/k2/k3，切向畸变 p1/p2</td></tr>
+    </tbody>
+  </table></div>
+  <p>本仓库 <code>calibrate_camera.cpp</code> 用 <code>cv::calibrateCamera(..., cv::CALIB_FIX_K3, criteria)</code>，因此输出最后一个 k3 固定为 0。运行时的分辨率必须和标定时一致（本车是 1280×1024 原始分辨率，<strong>不要缩放</strong>）。<code>Tracker</code> 会把 <code>camera_matrix[2]</code> 和 <code>[5]</code> 当作 <code>image_center</code>（若未显式配置）用于“优先选靠近画面中心的装甲板”。</p>
+
+  <h4>标定板与数据采集</h4>
+  <ul>
+    <li>标定板：仓库使用的是 <strong>10 列 × 7 行对称圆点板</strong>，圆心距 <code>center_distance_mm: 40</code>（见 <code>configs/calibration_irayple.yaml</code>；<code>calibrate_irayple</code> 用 <code>findCirclesGrid(..., CALIB_CB_SYMMETRIC_GRID)</code>）。<code>capture_irayple</code> 从 yaml 读取行列数；旧的 <code>capture.cpp</code> 写死了 <code>Size(10, 7)</code>，换板子时必须同时改。</li>
+    <li>数量与姿态：20–30 张，覆盖画面中心、四角、不同距离（板子在画面中占比约 1/4 ~ 3/4）、不同倾角（绕板面法线/水平/垂直都转一转）。避免拖影、过曝、只拍正面。</li>
+    <li>保存格式：<code>folder/1.jpg, 2.jpg, ...</code>，连续编号不能断（<code>load()</code> 读到 <code>i.jpg</code> 为空就停止）。</li>
+  </ul>
+
+  <h4>运行与验收</h4>
+  <pre><code>./build/calibrate_camera assets/img_with_q -c configs/calibration_irayple.yaml</code></pre>
+  <p>程序会逐张显示识别结果（按任意键继续），最后打印 YAML：</p>
+  <pre><code># 重投影误差: 0.1820px
+camera_matrix: [1785.488..., 0, 672.480..., 0, 1785.026..., 559.896..., 0, 0, 1]
+distort_coeffs: [-0.0760..., 0.1118..., 0.00053..., -0.00275..., 0]</code></pre>
+  <div class="table-wrap"><table>
+    <thead><tr><th>验收项</th><th>合格标准</th><th>不合格说明什么</th></tr></thead>
+    <tbody>
+      <tr><td>平均重投影误差</td><td><strong>&lt; 0.5 px</strong>（参考 standard3：0.18 px）</td><td>板子识别差、图像模糊/过曝、姿态覆盖不足、分辨率或板参数写错</td></tr>
+      <tr><td>fx 与 fy 接近</td><td>差值通常在几个百分点内</td><td>像素长宽比/采集分辨率异常，或标定姿态太单一</td></tr>
+      <tr><td>cx ≈ 640，cy ≈ 512</td><td>接近图像中心（允许装配/裁切偏差）</td><td>分辨率设错，或用了裁剪后的图像</td></tr>
+      <tr><td>畸变系数</td><td>数值合理、幅值不过分离谱</td><td>样本不足或把错误点纳入了标定</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout warn">
+    <span class="t">内参常见坑</span>
+    ① 标定后动了镜头焦距、光圈或相机安装，内参立即失效；② 标定图用了缩放/裁剪后的分辨率，运行时却是原图；③ 只拍了 5 张正面图 → 边缘畸变拟合不准；④ 直接把 <code>standard3.yaml</code> 的 hikrobot 内参复制过来（镜头/传感器都不同，绝对不行）。
+  </div>
+
+  <h3>4.2 <code>R_gimbal2imubody</code>：IMU 安装方向相对云台</h3>
+  <p>MC02 上报的四元数 <code>q</code> 是“IMU 机体坐标系相对 IMU 绝对系”的旋转 <code>R_imubody2imuabs</code>。但云台坐标系和 IMU 机体坐标系不一定重合，因此：</p>
+  <div class="formula">
+    R<sub>gimbal2world</sub> = R<sub>gimbal2imubody</sub><sup>T</sup> · R<sub>imubody2imuabs</sub> · R<sub>gimbal2imubody</sub>
+  </div>
+  <p><strong>确定方法：</strong>安装轴完全对齐时就是单位阵 <code>[1,0,0, 0,1,0, 0,0,1]</code>。先设单位阵，跑采集/标定显示（<code>capture</code> 或 <code>calibrate_handeye</code> 会在图上画云台 <code>yaw/pitch/roll</code>），然后<strong>手动转动云台</strong>：</p>
+  <ul>
+    <li>水平转台向左转（yaw 增大/减小），显示的 yaw 变化方向应与你的定义一致；</li>
+    <li>抬头/低头，pitch 符号应与物理运动一致；</li>
+    <li>roll 在只转两轴云台时不应出现异常大幅变化。</li>
+  </ul>
+  <p>如果轴或符号不对，先写出正确的旋转阵（例如轴交换/反向），再重新做手眼外参。注意：如果 <code>R_gimbal2imubody</code> 错了，<strong>外参标定结果也会被带偏</strong>，表现为云台一动重投影就漂。</p>
+
+  <h3>4.3 外参：<code>R_camera2gimbal</code> 与 <code>t_camera2gimbal</code></h3>
+  <h4>原理：眼在手上（eye-in-hand）手眼标定</h4>
+  <p>相机固定在云台上跟着转，标定板固定在世界里不动。云台在姿态 i 时，相机看到板子的位姿为 <code>B_i</code>（由 <code>solvePnP</code> 得到：板→相机），云台的姿态为 <code>A_i = R_gimbal2world</code>（由四元数得到）。相邻两个姿态之间的运动满足经典手眼方程：</p>
+  <div class="formula">
+    A<sub>ij</sub> · X = X · B<sub>ij</sub> &nbsp;&nbsp;（X = T<sub>camera2gimbal</sub>）
+  </div>
+  <p>直观理解：<strong>“云台自己转了多少” 和 “相机里板子看起来反方向转了多少” 必须通过同一个固定的相机-云台安装关系 X 对应起来</strong>。姿态变化越丰富（不只绕 yaw，还要有 pitch/roll 变化），X 的旋转和平移就越可观测。</p>
+
+  <h4>数据要求</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>文件</th><th>内容</th><th>来源</th></tr></thead>
+    <tbody>
+      <tr><td><code>i.jpg</code></td><td>第 i 组标定板图像（10×7 圆点要完整识别）</td><td><code>capture</code> / 相机截图</td></tr>
+      <tr><td><code>i.txt</code></td><td>同一时刻四元数，顺序 <strong>w x y z</strong></td><td><code>capture</code> 的 <code>write_q()</code>；必须与运行时同一来源（MC02→<code>io::Gimbal</code>）</td></tr>
+      <tr><td>标定 yaml</td><td>标定板参数 + <code>R_gimbal2imubody</code> + 已标定的 <code>camera_matrix</code>/<code>distort_coeffs</code></td><td>手眼程序读取这些字段</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li>建议 15–30 组；标定板固定在远处（约 1–3 m），每组云台姿态不同，让板子尽量出现在画面内且不要太斜；</li>
+    <li>避免只做水平 yaw 旋转，必须有 pitch 变化（否则平移 <code>t</code> 和部分旋转不可观）；</li>
+    <li>采集时保持曝光/增益固定、相机/镜头螺丝拧紧。</li>
+  </ul>
+
+  <h4><code>calibrate_handeye.cpp</code> 做了什么</h4>
+  <ol class="steps">
+    <li><b>读取 yaml 与每组 jpg / txt</b>：读 <code>pattern_cols/rows/center_distance_mm</code>、<code>R_gimbal2imubody</code>、<code>camera_matrix</code>、<code>distort_coeffs</code>。</li>
+    <li><b>四元数 → 云台姿态</b>：<code>R_imubody2imuabs = q.toRotationMatrix()</code>，再用上面的公式算 <code>R_gimbal2world</code>；同时在图像上画 <code>yaw/pitch/roll</code> 供你检查 <code>R_gimbal2imubody</code> 是否正确。</li>
+    <li><b>标定板位姿</b>：<code>findCirclesGrid</code> 找圆心，<code>solvePnP(..., SOLVEPNP_ITERATIVE)</code> + <code>solvePnPRefineLM</code> 得到板→相机位姿。<strong>离线标定不用 IPPE</strong>：实测 IPPE 在平面标定板上会引入约 0.2° / 1cm 级的系统偏差（合成精确数据也无法完全还原真值），改用 ITERATIVE + LM 精化后可精确还原；运行时 <code>Solver::solve</code> 仍用 IPPE 换速度。</li>
+    <li><b>手眼求解</b>：<code>cv::calibrateHandEye(R_gimbal2world_list, t=0, rvecs, tvecs, R_camera2gimbal, t_camera2gimbal)</code>；<code>t_camera2gimbal /= 1e3</code> 把 mm 转成 m。</li>
+    <li><b>计算安装偏角</b>：理想外参是 <code>R_camera2gimbal = [0,0,1, -1,0,0, 0,-1,0]</code>（相机 z 前 → 云台 x 前）。程序计算 <code>R_camera2ideal = R_gimbal2ideal · R_camera2gimbal</code>，取欧拉角打印为“相机同理想情况的偏角 yaw / pitch / roll”。</li>
+  </ol>
+  <p>输出示例（来自 <code>configs/standard3.yaml</code> 注释）：</p>
+  <pre><code># 相机同理想情况的偏角: yaw1.44 pitch-7.28 roll0.96 degree
+# 标定板到世界坐标系原点的水平距离: 1.13 m
+# 标定板同竖直摆放时的偏角: yaw7.61 pitch13.92 roll-0.46 degree
+R_camera2gimbal: [-0.027..., -0.126..., 0.991..., -0.999..., 0.019..., -0.024..., -0.016..., -0.991..., -0.126...]
+t_camera2gimbal: [0.1316, 0.1037, 0.0249]    # 单位 m，相机光心相对云台原点</code></pre>
+
+  <h4><code>calibrate_robotworld_handeye.cpp</code> 的额外价值</h4>
+  <p>它用 <code>cv::calibrateRobotWorldHandEye</code> 同时估计标定板在世界系中的位姿与相机-云台外参，再转置得到 <code>R_camera2gimbal</code> / <code>t_camera2gimbal</code>，并额外打印：</p>
+  <ul>
+    <li><strong>标定板到世界坐标系原点的水平距离</strong>：拿卷尺量一下，如果差很多，说明外参或四元数有问题；</li>
+    <li><strong>标定板相对竖直摆放的偏角</strong>：确认你挂板子没有歪得离谱。</li>
+  </ul>
+
+  <h4>外参验收：三种交叉验证</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>验证方式</th><th>怎么做</th><th>合格表现</th></tr></thead>
+    <tbody>
+      <tr><td>重投影窗口</td><td><code>auto_aim_debug_mpc</code> 的 <code>reprojection</code> 窗口</td><td>绿色装甲框贴合图像中的装甲四角；云台转动时跟踪稳定不“飘出画面”</td></tr>
+      <tr><td>已知距离</td><td>装甲板/标定板放在卷尺量好的 2 m、4 m</td><td>解算距离与真实值相差几厘米内（参考：UVL 初始化四点误差 &lt; 8 px）</td></tr>
+      <tr><td>网格叠加（可选）</td><td><code>calib_test_irayple --mode=grid</code>（iRAYPLE+MC02，投影世界网格到画面）或 <code>auto_aim_debug_mpc</code> 的 <code>reprojection</code> 窗口</td><td>投影的网格线与真实地面/标定板重合；绿框贴合装甲四角。旧的 <code>handeye_test</code> 仍走 <code>io::CBoard</code>（CAN）</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout warn">
+    <span class="t">外参常见坑（按踩坑概率排序）</span>
+    ① <strong>四元数来源和 runtime 不一致</strong>（用 CBoard 标定却用 MC02 跑，或四元数轴/符号不同）→ 外参错；② <strong>忘改 <code>R_gimbal2imubody</code></strong>；③ 只转 yaw、不转 pitch → 标定退化；④ 标定板与 yaml 不一致（<code>capture_irayple</code> 从 yaml 读尺寸；旧 <code>capture.cpp</code> 写死 10×7）→ 全部识别失败；⑤ <code>t_camera2gimbal</code> 忘记 mm→m（程序已处理，但手写时容易错）；⑥ <code>R_camera2gimbal</code> 按列优先填成行优先（<code>Solver</code> 是用 <code>Eigen::RowMajor</code> 读的）；⑦ 标定后碰了相机安装支架。
+  </div>
+
+  <h3>4.4 标定完成后的自检清单</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>检查项</th><th>命令 / 位置</th><th>期望结果</th></tr></thead>
+    <tbody>
+      <tr><td>内参重投影误差</td><td><code>calibrate_camera</code> 输出注释</td><td>&lt; 0.5 px</td></tr>
+      <tr><td>外参安装偏角</td><td><code>calibrate_handeye</code> / <code>robotworld</code> 注释</td><td>几度以内（参考 standard3：yaw 1.44°，pitch -7.28°，roll 0.96°）</td></tr>
+      <tr><td>平移量级</td><td><code>t_camera2gimbal</code></td><td>约 0.05–0.3 m，方向与物理安装一致</td></tr>
+      <tr><td>IMU 方向</td><td>采集显示 yaw/pitch/roll</td><td>随云台转动方向、符号正确</td></tr>
+      <tr><td>观测链路</td><td><code>observation: uvl</code> 后看日志</td><td><code>[Solver] UVL 初始化 ... 四点误差 &lt; 8px</code>，Tracker 不频繁 lost</td></tr>
+      <tr><td>重投影窗口</td><td><code>auto_aim_debug_mpc</code></td><td>绿框贴合装甲板；红框位置合理</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="params">
+  <h2><span class="num">5</span>参数调试手册</h2>
+  <p class="lead">调参不是“把别人的 yaml 抄过来”，而是有明确依赖顺序的工程流程。原则：<strong>先几何后算法、先静态后动态、先空载后实弹、一次只改一个变量、每次改动都有数据记录。</strong></p>
+
+  <h3 id="params-order">5.1 调参顺序与原则</h3>
+  <div class="flow">
+    <div class="node"><b>1. 几何</b><span>内参 → R<sub>gimbal2imubody</sub> → 外参 → UVL 初始化误差</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>2. 图像</b><span>曝光/增益/帧率：亮、清、不丢帧</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>3. 检测</b><span>颜色、阈值、置信度、几何筛选</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>4. 通信</b><span>串口帧率/CRC/云台状态/弹速</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>5. 估计</b><span>Tracker 状态机、EKF、UVL 噪声</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>6. 规划</b><span>offset、延迟、MPC 增益、开火阈值</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>7. 实弹</b><span>固定靶 → 移动靶 → 小陀螺</span></div>
+  </div>
+  <ul>
+    <li><strong>先让 <code>camera_detect_test</code> 稳定：</strong>白天/比赛场地灯光下能连续检出、编号不狂跳、误检少。</li>
+    <li><strong>再看 <code>auto_aim_debug_mpc</code> 的 <code>reprojection</code>：</strong>绿框贴合说明观测与标定没问题；红框跳动说明 Planner/EKF 问题。</li>
+    <li><strong>量化指标：</strong>用 PlotJuggler 或 <code>SP_MON_CSV</code> 记录，比较“命中率、击杀时间、发弹数、云台跟随误差”，不要只凭感觉。</li>
+    <li><strong>安全：</strong>空载调参时保持车架空、弹丸拆掉；MPC 版没有 <code>auto_fire</code> 开关，需要禁止开火时把 <code>fire_thresh</code> 和 <code>spin_fire_thresh</code> 都设 0（同时覆盖普通模式和小陀螺中心瞄准模式）。</li>
+  </ul>
+
+  <h3 id="params-table">5.2 参数速查表（以 <code>configs/irayple_mpc.yaml</code> 为准）</h3>
+
+  <h4>A. 相机与串口</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>参数</th><th>当前值</th><th>作用</th><th>怎么调 / 观察</th></tr></thead>
+    <tbody>
+      <tr><td><code>camera_name</code></td><td><code>"irayple"</code></td><td>选择驱动</td><td>本车固定；换相机型号才改</td></tr>
+      <tr><td><code>serial</code></td><td><code>"DG00851DAK00052"</code></td><td>多相机时按序列号选机</td><td>用 <code>camera_test</code> 或 SDK 工具确认识别到的是这台</td></tr>
+      <tr><td><code>exposure_ms</code></td><td><code>10.0</code></td><td>曝光时间；92fps 帧周期 10.9 ms，必须 ≤10.8 ms</td><td>暗→增大（但会降帧率/增拖影）；亮→减小</td></tr>
+      <tr><td><code>gain</code></td><td><code>3.0</code></td><td>增益（dB）；越高越亮噪点越多</td><td>优先补光，尽量压在 1–3；噪点大→降 gain</td></tr>
+      <tr><td><code>frame_rate</code></td><td><code>92.0</code></td><td>请求帧率；千兆网口实测约 86 fps</td><td>丢包/延迟大时降到 80；看 <code>camera_test</code> 实际 FPS</td></tr>
+      <tr><td><code>com_port</code></td><td><code>/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_...-if00</code></td><td>MC02 串口稳定路径</td><td>换线/换板后用 <code>ls -l /dev/serial/by-id/</code> 更新，<strong>不要写死 <code>/dev/ttyACM*</code></strong></td></tr>
+      <tr><td><code>baudrate</code></td><td><code>921600</code></td><td>波特率（USB VCP 通常不敏感）</td><td>USB-UART 时按下位机实际设</td></tr>
+      <tr><td><code>mc02_dump_dir</code></td><td>未设置</td><td>把 rx/tx 原始字节落盘</td><td>环境变量 <code>MC02_DUMP_DIR</code> 优先；用 <code>scripts/mc02_parse.py</code> 离线分析</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>B. 检测器（YOLO + 传统灯条）</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>参数</th><th>当前值</th><th>作用</th><th>怎么调 / 观察</th></tr></thead>
+    <tbody>
+      <tr><td><code>yolo_name</code></td><td><code>yolov5</code></td><td>选择 YOLO 版本（v5/v8/v11）</td><td>配合 <code>yolov5_model_path</code> 等模型路径</td></tr>
+      <tr><td><code>device</code></td><td><code>CPU</code></td><td>OpenVINO 推理设备</td><td>无 GPU 插件时必须是 CPU；GPU 失败会崩</td></tr>
+      <tr><td><code>min_confidence</code></td><td><code>0.35</code></td><td>YOLO 置信度门槛（当前放宽版）</td><td>漏检多→降；误检多→升；本车暗光下装甲 objectness 仅 0.4–0.6</td></tr>
+      <tr><td><code>score_threshold</code></td><td><code>0.35</code></td><td>YOLO 解析/NMS 的分数阈值</td><td>与 <code>min_confidence</code> 联动，通常保持接近</td></tr>
+      <tr><td><code>use_traditional</code></td><td><code>true</code></td><td>是否叠加传统灯条检测器</td><td>传统对灯条几何约束强，可补 YOLO 漏检；偶发误检可关掉对比</td></tr>
+      <tr><td><code>relax_type_check</code></td><td><code>true</code></td><td>放宽编号/大小校验（统一按 three/small）</td><td>标定/补光后编号识别稳定，建议尝试关掉恢复编号分类</td></tr>
+      <tr><td><code>relax_force_infantry</code></td><td><code>true</code></td><td>放宽模式下统一强制步兵小装甲</td><td>保证 Tracker 的 name/type 匹配稳定；后续可关</td></tr>
+      <tr><td><code>pixel_color_check</code></td><td><code>true</code></td><td>用图像像素颜色校验红/蓝，纠正网络颜色头</td><td>暗场白物体误检多时很有效；<strong>注意 <code>enemy_color</code> 仍必须与实际目标颜色一致</strong></td></tr>
+      <tr><td><code>threshold</code></td><td><code>150</code></td><td>灯条灰度/颜色通道二值化阈值</td><td>灯条暗→降；光晕并入灯条→升；用 <code>SP_DETECTOR_DEBUG</code> 看轮廓数</td></tr>
+      <tr><td><code>lightbar_use_max_channel</code></td><td><code>false</code></td><td>用 <code>max(B,R)</code> 代替灰度</td><td>本车灯条过曝/光晕明显，用灰度更好；仿真纯色灯条才用 true</td></tr>
+      <tr><td><code>lightbar_color_mask</code></td><td><code>true</code></td><td>只保留目标颜色通道的亮像素</td><td>排除白/灰干扰；<code>enemy_color</code> 决定保留红还是蓝</td></tr>
+      <tr><td><code>lightbar_color_diff</code></td><td><code>40</code></td><td>目标色通道 - 另一色通道的差值门槛</td><td>越大越严格；灯条过曝成白色时中心色差为 0，注意 <code>keep_white</code></td></tr>
+      <tr><td><code>lightbar_color_mask_keep_white</code></td><td><code>false</code></td><td>把两色都高（过曝白芯）的像素保留为灯条</td><td>本相机红灯条 R≈255/B≈60 没有过曝白芯，保持 false</td></tr>
+      <tr><td><code>min_lightbar_length</code> / <code>min/max_lightbar_ratio</code> / <code>max_angle_error</code></td><td>5 / 1.5~20 / 45°</td><td>灯条几何筛选</td><td>看 <code>[lb] reject</code> 调试日志：阈值过严漏灯条、过松多噪声</td></tr>
+      <tr><td><code>min/max_armor_ratio</code> / <code>max_side_ratio</code> / <code>max_rectangular_error</code></td><td>0.6~6 / 2 / 35°</td><td>装甲板配对几何筛选</td><td>看 <code>[pair] 几何拒绝</code> 日志；平视/斜视场景调整</td></tr>
+      <tr><td><code>use_roi</code> / <code>roi</code></td><td>false / 全图</td><td>只在 ROI 内检测，降耗时</td><td>哨兵/固定视角可开；ROI 坐标随相机分辨率</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>C. Tracker 与 EKF</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>参数</th><th>当前值</th><th>作用</th><th>怎么调 / 观察</th></tr></thead>
+    <tbody>
+      <tr><td><code>min_detect_count</code></td><td><code>3</code></td><td>连续检测确认帧数</td><td>漏帧多/抖动时保持小；误检多→增大</td></tr>
+      <tr><td><code>max_detect_miss_count</code></td><td><code>2</code></td><td>确认期间允许的漏检帧数</td><td>检测间歇漏帧时可加到 2–3，减少 detecting→lost</td></tr>
+      <tr><td><code>max_temp_lost_count</code></td><td><code>25</code></td><td>跟踪中短暂丢失允许外推的帧数</td><td>30–90 fps 下约 0.3–0.8 s；25 可跨短暂遮挡；太小频繁重捕，太大外推飘</td></tr>
+      <tr><td><code>outpost_max_temp_lost_count</code></td><td><code>75</code></td><td>前哨站专用更大容忍</td><td>前哨站转速/遮挡特殊</td></tr>
+      <tr><td><code>ekf_ca</code></td><td><code>false</code></td><td>是否启用 x/y 匀加速 CA 模型</td><td>平移变速明显时可 true 并调 <code>ekf_jerk_var</code>；当前配置为减小观测噪声敏感性关闭</td></tr>
+      <tr><td><code>ekf_acc_var</code></td><td><code>1</code></td><td>加速度过程噪声方差（z 等）</td><td>越大越相信观测/越跟手，越小越平滑但滞后</td></tr>
+      <tr><td><code>ekf_omega_acc_var</code></td><td><code>0.5</code></td><td>角加速度过程噪声方差</td><td>自转目标转速估计关键：太大 w 抖、提前量抖；太小收敛慢</td></tr>
+      <tr><td><code>ekf_jerk_var</code></td><td><code>20</code></td><td>CA 模型 jerk 噪声</td><td>仅 <code>ekf_ca: true</code> 时生效</td></tr>
+      <tr><td><code>ekf_radius_var</code></td><td><code>0.04</code></td><td>半径先验/过程噪声相关</td><td>单板自转 r→0、整车自转 r→车体半径，允许自适应</td></tr>
+      <tr><td><code>image_center</code></td><td>未显式配置（取 K 主点）</td><td>“靠近画面中心优先”的参考点</td><td>换分辨率时可显式设 <code>[cx, cy]</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>D. 观测模型（PnP / UVL）</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>参数</th><th>当前值</th><th>作用</th><th>怎么调 / 观察</th></tr></thead>
+    <tbody>
+      <tr><td><code>observation</code></td><td><code>pnp</code>（标定前临时）</td><td>选择观测链路：<code>pnp</code> / <code>uvl</code></td><td>标定完成并验证后改为 <code>uvl</code>；PnP 可随时回退对比</td></tr>
+      <tr><td><code>uvl.sigma_px_by_length</code></td><td><code>0.1</code></td><td>灯条中心像素噪声 = 比例 × 灯条像素长度</td><td>实测像素噪声标定；太紧会触发 NIS 判丢</td></tr>
+      <tr><td><code>uvl.sigma_length_by_length</code></td><td><code>0.3</code></td><td>灯条长度噪声比例</td><td>同上，影响深度/尺寸估计</td></tr>
+      <tr><td><code>uvl.sigma_angle</code></td><td><code>0.2</code></td><td>灯条倾角噪声（rad）</td><td>仿真里 0.5→0.2 自转/复合命中率提升；实车按角点抖动调</td></tr>
+      <tr><td><code>uvl.match_w_*</code></td><td>5 / 10 / 1</td><td>装甲编号匹配代价：中心/角度/周长权重</td><td>匹配错编号→调权重或门限</td></tr>
+      <tr><td><code>uvl.match_gate</code> / <code>match_gate_not_init</code></td><td>300 / 1000</td><td>跳板后/未初始化时的匹配门限</td><td>日志出现 <code>UVL match out of gate</code> 且频繁 lost：先查标定/内参，再考虑放宽门限</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>E. Planner（MPC）与弹道 / 开火</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>参数</th><th>当前值</th><th>作用</th><th>怎么调 / 观察</th></tr></thead>
+    <tbody>
+      <tr><td><code>yaw_offset</code></td><td><code>0</code>（度）</td><td>水平方向综合偏差补偿</td><td><strong>实弹弹着点</strong>：偏左/右微调；standard3 参考 2°，不可照抄</td></tr>
+      <tr><td><code>pitch_offset</code></td><td><code>0</code>（度）</td><td>俯仰方向综合偏差补偿（含弹道简化误差）</td><td>实弹偏上/下微调；standard3 参考 6.5°，本车必须自己打靶</td></tr>
+      <tr><td><code>decision_speed</code></td><td><code>7</code>（rad/s）</td><td>区分高速/低速目标的角速度阈值</td><td>决定使用 <code>high_speed_delay_time</code> 还是 <code>low_speed_delay_time</code></td></tr>
+      <tr><td><code>high_speed_delay_time</code> / <code>low_speed_delay_time</code></td><td><code>0.0</code> / <code>0.0</code>（s）</td><td>额外预测时间偏移（补偿处理/通信延迟）</td><td>先用慢动作视频/击杀时间测总延迟再填；不要和飞时重复计算</td></tr>
+      <tr><td><code>fire_thresh</code></td><td><code>0.0035</code>（rad ≈ 0.2°）</td><td>普通模式下开火时刻规划轨迹与参考轨迹的允许角误差</td><td>越小越严格（省弹、命中高）；打不出弹→适当增大；设 0 可禁止普通模式开火</td></tr>
+      <tr><td><code>spin_center_speed</code></td><td><code>3.0</code>（rad/s）</td><td>|w| 超过该值且 4 块板 → 瞄准旋转中心</td><td>设 0 可关闭中心瞄准（回到追板）</td></tr>
+      <tr><td><code>spin_fire_thresh</code></td><td><code>0.06</code>（rad ≈ 3.4°）</td><td>中心瞄准模式下，装甲扫过瞄准线时的开火角门限</td><td>太大乱开火，太小打不出；按实测命中微调；设为 0 禁止中心模式开火</td></tr>
+      <tr><td><code>mpc_max_iter</code></td><td><code>50</code></td><td>TinyMPC ADMM 迭代次数</td><td>太小加速度约束未收敛（默认 10 会超 <code>max_yaw_acc</code> 约 1.2 倍）；50 足够</td></tr>
+      <tr><td><code>max_yaw_acc</code></td><td><code>20</code>（rad/s²）</td><td>yaw 加速度约束</td><td>应接近云台真实能力；太大规划不可行/饱和，太小跟不上目标</td></tr>
+      <tr><td><code>Q_yaw</code></td><td><code>[9.0e+6, 0]</code></td><td>yaw 位置/速度跟踪权重（对角）</td><td>位置项越大越贴近参考轨迹；过大让输出激进</td></tr>
+      <tr><td><code>R_yaw</code></td><td><code>[100]</code></td><td>yaw 加速度代价权重</td><td>越大轨迹越平滑、加减速越小；当前 100 是为抑制 4 rad/s 峰值与云台滞后</td></tr>
+      <tr><td><code>max_pitch_acc</code></td><td><code>100</code>（rad/s²）</td><td>pitch 加速度约束</td><td>pitch 惯量小、响应快，可大</td></tr>
+      <tr><td><code>Q_pitch</code> / <code>R_pitch</code></td><td><code>[9.0e+6, 0]</code> / <code>[1]</code></td><td>pitch 权重</td><td>相对 yaw 更紧（R=1），因为 pitch 一般不需要大幅平滑</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>F. 旧版 Aimer / Shooter（仅 <code>standard</code> 使用，MPC 主程序不读）</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>参数</th><th>作用</th><th>备注</th></tr></thead>
+    <tbody>
+      <tr><td><code>comming_angle</code> / <code>leaving_angle</code></td><td>小陀螺时选择“正在靠近/即将离开”的装甲板</td><td>仅 <code>Aimer::choose_aim_point</code></td></tr>
+      <tr><td><code>first_tolerance</code> / <code>second_tolerance</code></td><td>近/远距离固定开火容差（度）</td><td>MPC 程序用 <code>fire_thresh</code>，不用这两个</td></tr>
+      <tr><td><code>judge_distance</code></td><td>近/远距离切换阈值（m）</td><td>Shooter</td></tr>
+      <tr><td><code>auto_fire</code></td><td>是否由自瞄控制开火</td><td>Shooter 开关；MPC 版无此开关</td></tr>
+      <tr><td><code>aim_tolerance_ratio</code> / <code>aim_tolerance_ratio_spin</code> / <code>aim_spin_speed</code></td><td>按装甲真实尺寸折算角度容差；自转时用更严比例</td><td>仿真调参结论：平移 0.8、自转 0.4</td></tr>
+      <tr><td><code>fire_acc_limit</code></td><td>目标加速度超过该值停火（m/s²）</td><td>仅 CA 模型有 ax/ay 时生效；0 关闭</td></tr>
+      <tr><td><code>left_yaw_offset</code> / <code>right_yaw_offset</code></td><td>左右双发射机构独立 yaw 偏移</td><td>仅 Aimer 读取</td></tr>
+      <tr><td><code>fire_gap_time</code> / <code>predict_time</code></td><td>打符的开火间隔与预测时间</td><td><code>standard_mpc</code> 构造 Buff 模块时必需</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="params-tools">5.3 调试工具与数据</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>工具 / 环境变量</th><th>怎么用</th><th>看什么</th></tr></thead>
+    <tbody>
+      <tr><td><code>camera_test</code></td><td><code>./build/camera_test --config-path=configs/irayple.yaml --display</code></td><td>画面亮度、噪点、实际 FPS、是否有丢帧</td></tr>
+      <tr><td><code>camera_detect_test</code></td><td><code>./build/camera_detect_test configs/irayple_armor.yaml</code>（<code>-t=true</code> 传统）</td><td>检测框/编号/置信度；按 <code>s</code> 存截图</td></tr>
+      <tr><td><code>auto_aim_debug_mpc</code></td><td>见 3.5 节</td><td><code>detection</code>/<code>reprojection</code> 窗口；日志 <code>[Tracker] state</code>、<code>[AutoAim]</code></td></tr>
+      <tr><td><code>standard_mpc</code> 日志</td><td><code>/tmp/irayple_mpc.log</code></td><td>无窗口实车状态；<code>[Tracker] state</code>、模式切换、下发控制</td></tr>
+      <tr><td><code>SP_MON_CSV</code></td><td><code>SP_MON_CSV=/tmp/mpc.csv ./build/auto_aim_debug_mpc configs/irayple_mpc.yaml</code></td><td>每 10 ms 一行 JSON（字段见 2.3），可离线画图/统计</td></tr>
+      <tr><td>PlotJuggler</td><td>Streaming → UDP Server → 端口 9870 → 协议 JSON</td><td>云台实际 vs 规划轨迹、fire/fired、目标状态；推荐看 <code>plan_yaw</code> 与 <code>gimbal_yaw</code>、<code>plan_yaw_acc</code></td></tr>
+      <tr><td><code>MC02_DUMP_DIR</code> + <code>scripts/mc02_parse.py</code></td><td><code>MC02_DUMP_DIR=/tmp/mc02_run ./build/auto_aim_debug_mpc ...</code>，再 <code>python3 scripts/mc02_parse.py /tmp/mc02_run/rx.bin --csv /tmp/rx.csv</code></td><td>串口原始帧、CRC 错误、四元数/yaw/pitch/弹速/弹数时间线</td></tr>
+      <tr><td><code>SP_DETECTOR_DEBUG=1</code></td><td>启动时加环境变量</td><td>传统检测器：轮廓数、灯条 accept/reject、配对几何拒绝、分类置信度</td></tr>
+      <tr><td><code>SP_DETECTOR_DUMP=/tmp/dump</code></td><td>启动时加环境变量</td><td>每 50 帧保存 raw/bin 二值图，离线分析检测输入</td></tr>
+      <tr><td><code>SP_YOLO_DEBUG=1</code></td><td>启动时加环境变量</td><td>YOLO 原始检测框置信度/颜色/编号/几何，以及被过滤原因</td></tr>
+      <tr><td><code>gimbal_mc02_comm_test</code></td><td><code>--config=configs/irayple_mpc.yaml --duration=5</code></td><td>只收不发下的链路健康度（帧率/CRC/各字段值）</td></tr>
+      <tr><td>仿真</td><td><code>./scripts/sim_up.sh</code> 或 <code>./build/standard_sim configs/sim.yaml</code></td><td>没有实车时验证算法/调参；注意 <code>configs/sim.yaml</code> 用 <code>device: CPU</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout">
+    <span class="t">PlotJuggler 使用要点</span>
+    ① 默认横轴用 UDP 包的<strong>到达时间</strong>，曲线里的 <code>t</code> 只是普通数据；② 看跟随效果时把 <code>gimbal_yaw</code> 和 <code>plan_yaw</code>、<code>gimbal_pitch</code> 和 <code>plan_pitch</code> 画在一起；③ 看开火时叠加 <code>fire</code> 和 <code>fired</code>；④ 看目标估计看 <code>target_x/vx/y/vy/z/w/r</code> 是否平滑；⑤ <code>mpc_layout.xml</code> 是上游 ROS 布局、曲线名带前导 <code>/</code>，与本仓库扁平 key 不匹配，建议手动拖曲线后保存自己的布局。
+  </div>
+
+  <h3 id="params-debug">5.4 典型故障排查表</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>现象</th><th>最可能原因</th><th>排查与处理</th></tr></thead>
+    <tbody>
+      <tr><td>相机打不开 / 无图 / 取流失败</td><td>网卡未 up、IP 不通、相机被别的进程占用、上次 <code>kill -9</code> 残留</td><td><code>ip -br link</code>、<code>ping</code>；<code>pgrep -af 'camera|auto_aim|standard'</code>；用 <code>pkill -INT</code> 关旧进程后等 1.6 s 重连</td></tr>
+      <tr><td>画面很暗 / 噪点多</td><td>曝光太短（10ms）、gain 太低或太高</td><td>调 <code>exposure_ms</code>/<code>gain</code>，优先补光；92fps 下曝光上限 10.8ms</td></tr>
+      <tr><td>识别框闪烁 / 漏检严重</td><td>置信度/阈值过严、曝光不足、光晕、颜色掩码不对、<code>enemy_color</code> 错</td><td>用 <code>camera_detect_test</code> + <code>SP_DETECTOR_DEBUG=1</code>/<code>SP_YOLO_DEBUG=1</code> 看拒绝原因；先确认 <code>enemy_color</code></td></tr>
+      <tr><td>能识别但不控制（日志没有 <code>[AutoAim] 目标已确认</code>）</td><td>Tracker 未到 <code>tracking</code>；UVL 初始化误差 &gt;8px；NIS 失败过多；MC02 没进 AUTO_AIM 模式；观测颜色被过滤</td><td>看 <code>[Tracker] state</code>；若用 UVL 先看是否标定好（可临时切 <code>pnp</code> 验证）；确认下位机模式切换</td></tr>
+      <tr><td>云台抖动 / 来回摆</td><td>目标估计抖（w、r 不稳）、MPC <code>R</code> 太小或 <code>max_acc</code> 过大、追踪判丢后重捕、延迟参数不对</td><td>PlotJuggler 看 <code>w</code>/<code>plan_yaw_acc</code>/<code>gimbal_yaw</code>；先调大 <code>R_yaw</code>/减小 <code>max_yaw_acc</code>；检查 <code>ekf_omega_acc_var</code></td></tr>
+      <tr><td>有发弹但固定靶打偏（方向固定）</td><td><code>yaw_offset</code>/<code>pitch_offset</code> 未调；外参/内参错；弹速不准；弹道未含空气阻力</td><td>先验证标定和已知距离；再实弹调两个 offset；检查 MC02 上报弹速</td></tr>
+      <tr><td>固定靶准、移动靶/小陀螺不准</td><td>EKF 预测误差、UVL/PnP 噪声、<code>fire_thresh</code> 太松、中心瞄准参数</td><td>看 <code>target_vx/vy/w</code> 是否合理；调 <code>ekf_omega_acc_var</code>、<code>spin_fire_thresh</code>、<code>fire_thresh</code>；参考仿真调参结论</td></tr>
+      <tr><td>串口报 <code>device disconnected?</code> / 打不开</td><td>两个程序同时占串口、路径写死 <code>/dev/ttyACM*</code> 变了、权限不足</td><td>用 <code>by-id</code>；确认只跑一个实例；<code>groups</code> 看 dialout</td></tr>
+      <tr><td>UVL 频繁 lost / <code>match out of gate</code></td><td>内参/外参误差大、UVL sigma 太紧、目标尺寸/编号误判、帧率低导致 dt 大</td><td>先验收标定（重投影误差/四点误差）；适当放 <code>sigma_*</code> 或回到 <code>pnp</code> 对比；确信噪点高会影响 NIS</td></tr>
+      <tr><td>程序启动即崩溃</td><td>OpenVINO device GPU 无插件、模型路径不对、yaml 缺键（如 Buff 的 <code>model</code>）</td><td>确认 <code>device: CPU</code>、模型文件存在、配置完整；看日志第一个异常</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="from-zero">
+  <h2><span class="num">6</span>从 0 实现一套自瞄</h2>
+  <p class="lead">这一章是“如果仓库代码全没了，我该怎么自己写出来”。建议按顺序实现每一步，每步都能单独测试；不要一上来就写多线程和 MPC。下面每一步都对应本仓库的真实实现，方便你对照。</p>
+
+  <h3>6.1 最小可用自瞄的分层</h3>
+  <div class="flow vertical">
+    <div class="node"><b>① 取图 + 时间戳</b><span><code>camera.read(img, t)</code></span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>② 找装甲板</b><span>传统灯条 / YOLO → 四点 + 编号 + 颜色 + 大小</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>③ 像素 → 三维</b><span>PnP（或比例法/UVL）→ 相机系坐标 → 云台系 → 世界系</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>④ 状态估计</b><span>EKF：中心、速度、角度、角速度、半径</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>⑤ 预测 + 弹道</b><span>预测飞行时间后的位置，求 yaw/pitch</span></div>
+    <div class="arr">→</div>
+    <div class="node"><b>⑥ 发指令 + 开火</b><span>yaw/pitch/vel/acc + fire → MC02</span></div>
+  </div>
+
+  <h3>6.2 分步实现</h3>
+
+  <h4>Step 1：取图、时间戳与云台四元数对齐</h4>
+  <p>自瞄的第一个工程问题不是算法，而是<strong>时间</strong>：第 k 帧图像是在时刻 <code>t</code> 曝光的，你必须知道云台在 <code>t</code> 时刻的姿态，而不是“现在”的姿态。</p>
+  <pre><code>// 每帧主循环（参考 src/standard_mpc.cpp）
+cv::Mat img;
+std::chrono::steady_clock::time_point t;
+camera.read(img, t);                  // t = 该帧时间戳
+Eigen::Quaterniond q = gimbal.q(t);   // 用 t 从 MC02 四元数队列中插值（slerp）
+solver.set_R_gimbal2world(q);         // R_g2w = R_g2i^T * q.toRotationMatrix() * R_g2i</code></pre>
+  <p>本仓库 <code>io::Gimbal::q(t)</code> 维护一个按时间排序的队列，找到 <code>t</code> 前后的两帧四元数做球面线性插值（slerp）。MC02 上报频率高于相机帧率，因此总能插出平滑的 q。若时间戳对不上，云台一转，目标在世界系里的位置就会“被甩飞”。</p>
+
+  <h4>Step 2：检测装甲板</h4>
+  <p><strong>传统灯条法（<code>tasks/auto_aim/detector.cpp</code>）</strong>的完整步骤：</p>
+  <ol>
+    <li><strong>预处理/二值化</strong>：彩色图转灰度，或者用目标颜色掩码（红方取 R 通道、蓝方取 B 通道，>&nbsp;<code>threshold</code> 且目标色-另一色 >&nbsp;<code>lightbar_color_diff</code>）。</li>
+    <li><strong>找轮廓</strong>：<code>findContours</code> → 每个轮廓拟合旋转矩形 <code>minAreaRect</code>，得到灯条候选。</li>
+    <li><strong>灯条几何筛选</strong>：长度 &gt; <code>min_lightbar_length</code>，长宽比在 <code>[min,max]_lightbar_ratio</code>，倾斜角误差 &lt; <code>max_angle_error</code>。</li>
+    <li><strong>灯条颜色分类</strong>：在轮廓区域统计红/蓝像素，得到 <code>Color</code>（红/蓝/熄灭）。</li>
+    <li><strong>配对成装甲板</strong>：按 x 排序后左右灯条两两配对；要求颜色相同、装甲宽高比在 <code>[min,max]_armor_ratio</code>、两侧灯条高度比 &lt; <code>max_side_ratio</code>、矩形度误差 &lt; <code>max_rectangular_error</code>。</li>
+    <li><strong>数字/大小分类</strong>：裁剪装甲图案送 <code>tiny_resnet.onnx</code>（<code>Classifier</code>）识别编号和大小。低光照/远距离下分类可能不稳定，所以有 <code>relax_type_check</code> 放宽开关。</li>
+  </ol>
+  <p><strong>YOLO 法（<code>tasks/auto_aim/yolos/*</code>）</strong>：模型直接输出关键点（四个角点）以及颜色/编号类别；后处理做置信度阈值、NMS、可选的几何/像素颜色校验、编号大小校验。当前配置用 <code>yolov5</code> + OpenVINO CPU，可同时叠加传统检测器（<code>use_traditional: true</code>）互补。</p>
+  <div class="callout">
+    <span class="t">检测输出统一成 <code>Armor</code></span>
+    无论哪种检测器，最终都产出一个 <code>std::list&lt;Armor&gt;</code>：包含四点 <code>points</code>（顺序：左上、右上、右下、左下）、中心 <code>center</code>、颜色 <code>color</code>、编号 <code>name</code>、大小 <code>type</code>、置信度 <code>confidence</code>。后续模块只认这个结构。
+  </div>
+
+  <h4>Step 3：像素 → 三维（PnP）</h4>
+  <p>装甲板是一个平面矩形，四点 3D 坐标已知（装甲板坐标系：x 垂直板面向外，y 沿宽度，z 沿灯条高度方向）。设装甲板四点顺序与 <code>Armor::points</code> 一致：</p>
+  <pre><code>// 小装甲：宽 135mm；灯条长 56mm（单位统一用米！）
+std::vector&lt;cv::Point3f&gt; obj = {
+  {0,  0.135f/2,  0.056f/2},   // 左上
+  {0, -0.135f/2,  0.056f/2},   // 右上
+  {0, -0.135f/2, -0.056f/2},   // 右下
+  {0,  0.135f/2, -0.056f/2}};  // 左下
+
+cv::Vec3d rvec, tvec;
+cv::solvePnP(obj, armor.points, K, dist, rvec, tvec,
+             false, cv::SOLVEPNP_IPPE);   // tvec 单位 = obj 的单位（米）
+
+Eigen::Vector3d p_cam;
+cv::cv2eigen(tvec, p_cam);                // 装甲板原点在相机系下的位置
+// 距离约等于 ||tvec||；方向单位向量约等于 tvec / ||tvec||</code></pre>
+  <div class="callout warn">
+    <span class="t">单位一致性</span>
+    <code>solver.cpp</code> 的装甲尺寸常量用<strong>米</strong>（<code>SMALL_ARMOR_WIDTH = 135e-3</code>、<code>LIGHTBAR_LENGTH = 56e-3</code>），所以运行时 <code>tvec</code> 也是米；而标定程序 <code>calibrate_camera/handeye</code> 的标定板参数是<strong>毫米</strong>（40 mm），所以标定程序里会 <code>/ 1e3</code> 转米。<strong>自己写代码时不要混用。</strong>
+  </div>
+  <p>UVL 则是“不直接解 PnP”：把每条灯条拆成 4 维观测 <code>[angle, center_x, center_y, length]</code>，由 EKF 状态投影预测，再用残差修正。它的初始化 <code>Solver::solve_uvl()</code> 用灯条像素长度<strong>比例法</strong>估距离，再对 yaw 做一维搜索让四点重投影误差最小；误差 &gt; 8 px 就认为该帧不可信，跳过。参考 <code>docs/uvl_observation.md</code>。</p>
+
+  <h4>Step 4：坐标变换到云台/世界系</h4>
+  <pre><code>Eigen::Vector3d p_gimbal = R_camera2gimbal * p_cam + t_camera2gimbal;
+Eigen::Vector3d p_world  = R_gimbal2world * p_gimbal;
+
+// 其中 set_R_gimbal2world(q) 内部：
+// R_gimbal2world = R_gimbal2imubody.transpose()
+//                  * q.toRotationMatrix()
+//                  * R_gimbal2imubody;</code></pre>
+  <p>这一步依赖第 4 章标定的 <code>R_camera2gimbal</code>、<code>t_camera2gimbal</code> 和 <code>R_gimbal2imubody</code>。<code>p_world</code> 以云台旋转轴与水平面的交点为原点、z 向上。对目标方位的计算：</p>
+  <div class="formula">
+    yaw<sub>target</sub> = atan2(p<sub>world,y</sub>, p<sub>world,x</sub>)<br>
+    pitch<sub>target</sub> = atan2(p<sub>world,z</sub>, √(p<sub>world,x</sub>² + p<sub>world,y</sub>²))<br>
+    distance = ‖p<sub>world</sub>‖
+  </div>
+
+  <h4>Step 5：整车 EKF 与状态机</h4>
+  <p>最小版本可以先对每帧 PnP 的位置做低通滤波；但要做移动目标/小陀螺，必须上 EKF。状态向量（13 维）见 1.4 节。预测与更新公式：</p>
+  <div class="formula">
+    x̂<sub>k|k-1</sub> = F x̂<sub>k-1</sub>，&nbsp; P<sub>k|k-1</sub> = F P<sub>k-1</sub> F<sup>T</sup> + Q<br>
+    K = P<sub>k|k-1</sub> H<sup>T</sup> (H P<sub>k|k-1</sub> H<sup>T</sup> + R)<sup>-1</sup><br>
+    x̂<sub>k</sub> = x̂<sub>k|k-1</sub> + K (z − h(x̂<sub>k|k-1</sub>))，&nbsp; P<sub>k</sub> = (I − K H) P<sub>k|k-1</sub>
+  </div>
+  <pre><code>// 简化版 predict（实际见 tasks/auto_aim/target.cpp）
+Eigen::MatrixXd F = Eigen::MatrixXd::Identity(13, 13);
+F(0,1) = dt; F(2,3) = dt; F(4,5) = dt; F(6,7) = dt;  // 匀速模型
+// CA 模型再加 F(0,11)=0.5dt², F(1,11)=dt, F(2,12)=0.5dt², F(3,12)=dt
+ekf_.predict(F, Q, f);
+
+// PnP 观测 z = [yaw, pitch, distance, armor_yaw]（世界系）
+// h(x) 把状态映射到同一观测空间；H 为雅可比
+ekf_.update(z, H, R, h, z_subtract);</code></pre>
+  <p>工程上还要加：</p>
+  <ul>
+    <li><strong>状态限幅</strong> <code>clamp_state()</code>：r∈[0,0.5]、l、h∈±0.5、w∈±35 rad/s、ax/ay∈±20；</li>
+    <li><strong>NIS 门控</strong>：<code>ExtendedKalmanFilter</code> 记录最近 100 次卡方检验失败数，若失败比例 ≥ 40% 则判发散 → <code>lost</code>；</li>
+    <li><strong>状态机</strong> <code>Tracker</code>：<code>lost → detecting → tracking → temp_lost → lost</code>，确认期间允许少量漏检；<code>lost</code>/<code>detecting</code> 不输出控制；</li>
+    <li><strong>颜色/优先级/图像中心排序</strong>：只保留我方 <code>enemy_color</code> 的敌方颜色；优先画面中心、优先高优先级（如英雄/基地）。</li>
+  </ul>
+
+  <h4>Step 6：弹道解算与提前量</h4>
+  <p>本仓库的弹道解析解（<code>tools/trajectory.cpp</code>）：</p>
+  <pre><code>constexpr double g = 9.7833;
+double a = g * d * d / (2 * v0 * v0);
+double b = -d;
+double c = a + h;              // h = 目标 z - 枪口 z
+double delta = b * b - 4 * a * c;
+if (delta < 0) { /* 打不到：unsolvable */ }
+double tan1 = (-b + std::sqrt(delta)) / (2 * a);
+double tan2 = (-b - std::sqrt(delta)) / (2 * a);
+double th1 = std::atan(tan1), th2 = std::atan(tan2);
+double t1 = d / (v0 * std::cos(th1)), t2 = d / (v0 * std::cos(th2));
+pitch = (t1 < t2) ? th1 : th2;      // 抬头为正
+fly_time = (t1 < t2) ? t1 : t2;</code></pre>
+  <p>求提前量：</p>
+  <pre><code>// 先根据当前距离/弹速算 fly_time（+ 可选的系统延迟）
+auto traj = tools::Trajectory(bullet_speed, dist, target_z);
+target.predict(traj.fly_time);              // 把 EKF 状态外推到子弹到达时刻
+auto p = target.armor_xyza_list().front().head&lt;3&gt;();
+double yaw_cmd   = tools::limit_rad(std::atan2(p.y(), p.x()) + yaw_offset);
+double pitch_cmd = -traj.pitch - pitch_offset;   // 内部抬头为正，云台上为正须取负</code></pre>
+  <div class="callout">
+    <span class="t">为什么 Aimer 要迭代 10 次？</span>
+    <code>Aimer::aim()</code> 用“上一轮 fly_time 预测目标 → 重新算距离 → 重新算 fly_time”迭代（最多 10 次，变化 &lt; 0.001 s 收敛），因为目标动了距离会变、飞行时间也会变。MPC 版 <code>Planner</code> 则是在未来 100 个时间点上逐点预测，并直接生成轨迹。
+  </div>
+
+  <h4>Step 7：生成并发送云台指令</h4>
+  <pre><code>// 位置 + 速度 + 加速度前馈（MC02 协议，全部 rad 制）
+gimbal.send(
+  /*control=*/true,
+  /*fire=*/fire,
+  /*yaw=*/yaw_cmd, /*yaw_vel=*/yaw_vel, /*yaw_acc=*/yaw_acc,
+  /*pitch=*/pitch_cmd, /*pitch_vel=*/pitch_vel, /*pitch_acc=*/pitch_acc);</code></pre>
+  <p>仓库里 <code>Planner</code> 会从 MPC 解里直接取出 <code>yaw/pitch</code> 及一阶、二阶前馈；旧版 <code>Aimer</code> 只给位置角，速度/加速度由下位机自己算。不要小看前馈：本仓库在仿真里验证过，角速度前馈是平移靶命中率从 0 到 63% 的决定性因素（见 repo memory / 仿真记录）。</p>
+
+  <h4>Step 8：开火决策</h4>
+  <div class="grid c2">
+    <div class="card">
+      <h4>MPC 版（<code>Planner</code>）</h4>
+      <p>取 <code>fire_col = HALF_HORIZON + 2</code>（当前时刻后 20 ms），比较参考轨迹 <code>traj</code> 与 MPC 规划轨迹 <code>solution-&gt;x</code> 的 yaw/pitch 合成误差：<br><code>hypot(Δyaw, Δpitch) &lt; fire_thresh</code>（当前 0.0035 rad ≈ 0.2°）。</p>
+    </div>
+    <div class="card">
+      <h4>旧版 <code>Shooter</code>（<code>standard</code>）</h4>
+      <p>三个条件同时成立才开火：① 相邻两帧瞄准角无突变；② 云台实际角已跟上<strong>上一条</strong>指令（容差按装甲宽度/距离折算）；③ pitch 也在容差内；再加“刚初始化未收敛不开火”“目标加速度过大不开火”。</p>
+    </div>
+  </div>
+
+  <h4>Step 9：多线程与延迟控制</h4>
+  <ul>
+    <li>相机 + 检测 + 跟踪放在主线程（或独立相机线程），规划/发送放在 <code>plan_thread</code>（每 10 ms）；</li>
+    <li>线程间用容量 1 的 <code>ThreadSafeQueue</code> 传最新目标，避免排队造成延迟累积；</li>
+    <li>MC02 读线程独立，<code>q(t)</code> 用时间戳插值；</li>
+    <li>大延迟（<code>dt &gt; 0.25 s</code>）时强制 <code>lost</code>，避免用旧状态外推；</li>
+    <li>退出时给下位机发 <code>control=false</code>，确保云台/发射安全。</li>
+  </ul>
+
+  <h3>6.3 测试阶梯：不要直接上实弹</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>阶段</th><th>做什么</th><th>通过标准</th></tr></thead>
+    <tbody>
+      <tr><td>1. 离线图片/视频</td><td><code>camera_detect_test --image=...</code>、<code>detector_video_test</code>、<code>auto_aim_test</code>（用 <code>records/</code> 录制数据）</td><td>检测稳定、编号合理；回放能复现</td></tr>
+      <tr><td>2. 仿真闭环</td><td><code>./build/standard_sim configs/sim.yaml</code> 或 <code>./scripts/sim_up.sh</code>；MPC 版 <code>./build/auto_aim_debug_mpc_sim configs/sim.yaml</code></td><td>能跟踪、能开火、命中率可统计；调参不烧硬件</td></tr>
+      <tr><td>3. 台架（车架空）</td><td><code>camera_test</code> → <code>camera_detect_test</code> → <code>gimbal_mc02_comm_test</code></td><td>相机帧率/图像正常；MC02 无 CRC/解码错误；云台能按 <code>mode=1</code> 转但不发射</td></tr>
+      <tr><td>4. 实车空载闭环</td><td><code>fire_thresh: 0</code> + <code>spin_fire_thresh: 0</code> + <code>auto_aim_debug_mpc</code>，对着固定靶/队友</td><td>重投影绿框贴合、红框稳；云台平滑跟随，无剧烈抖动</td></tr>
+      <tr><td>5. 实弹</td><td>固定靶（2 m / 4 m）→ 移动靶 → 小陀螺</td><td>先调 <code>yaw/pitch_offset</code>，再调跟踪/开火参数；记录命中率</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>6.4 从零实现常见错误</h3>
+  <ul>
+    <li>❌ 没对齐时间戳（用当前 q 配旧图像）→ 云台一转全飘；</li>
+    <li>❌ 单位混用（mm/m、度/弧度）→ 距离差 1000 倍或云台乱转；</li>
+    <li>❌ 装甲板四点顺序与 3D 点顺序不一致 → PnP 解出镜像/翻转位姿；</li>
+    <li>❌ 忽略 <code>enemy_color</code> 过滤/颜色判断 → 追着己方或白物体跑；</li>
+    <li>❌ 直接用一帧 PnP 的 yaw 控制云台 → 抖动爆炸；</li>
+    <li>❌ 不做延迟预测/不做跟踪状态机 → 看到就开火，命中率极低；</li>
+    <li>❌ 不处理“目标丢失/短暂丢失” → 目标一遮挡云台就 fly；</li>
+    <li>❌ 把 MPC 当闭环控制器直接下发力矩 → 反而不如下位机底层控制（README 已验证）。</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="mpc">
+  <h2><span class="num">7</span>从 0 实现 MPC 轨迹规划</h2>
+  <p class="lead">本仓库的“自瞄轨迹规划器”是 README 第 4 章的核心创新。这一章用最小数学 + 真实代码，带你把 <code>Planner</code> 从零重建一遍。先提醒：这里的 MPC 是<strong>轨迹规划求解器</strong>，不是直接控电机的闭环控制器。</p>
+
+  <h3>7.1 为什么需要“规划”而不是“追上目标角”</h3>
+  <ul>
+    <li>目标轨迹 <code>yaw_target(t)</code> 在小陀螺换板时会<strong>瞬间跳变</strong>；</li>
+    <li>云台有最大加速度，直接跟随阶跃目标会超调/滞后，甚至震荡；</li>
+    <li>于是我们提前知道未来一段时间的目标轨迹，在“不超过云台最大加速度”的约束下，规划一条<strong>提前减速、平滑过渡</strong>的轨迹，尽量贴近“射击轨迹” <code>yaw_target(t + t_fly)</code>；</li>
+    <li>开火决策则变成：规划轨迹和射击轨迹在“子弹真正出膛的时刻”是否足够接近。</li>
+  </ul>
+
+  <h3>7.2 数学模型（yaw 与 pitch 独立求解）</h3>
+  <p>对 yaw 轴，取状态 <code>x = [θ, ω]ᵀ</code>（角度、角速度），控制量 <code>u = α</code>（角加速度）。离散化（<code>DT = 0.01 s</code>）：</p>
+  <div class="formula">
+    x<sub>k+1</sub> = A x<sub>k</sub> + B u<sub>k</sub>，&nbsp;
+    A = [ 1 &nbsp; DT ; 0 &nbsp; 1 ]，&nbsp;
+    B = [ 0 ; DT ]
+  </div>
+  <p>预测时域 <code>HORIZON = 100</code>（1 s），中点 <code>HALF_HORIZON = 50</code>（当前时刻）。优化问题：</p>
+  <div class="formula">
+    min<sub>{u<sub>0..N-1</sub>}</sub> &nbsp; Σ<sub>k=0..N-1</sub> (x<sub>k</sub> − x<sub>k</sub><sup>ref</sup>)<sup>T</sup> Q (x<sub>k</sub> − x<sub>k</sub><sup>ref</sup>) + u<sub>k</sub><sup>T</sup> R u<sub>k</sub><br>
+    s.t. &nbsp; x<sub>k+1</sub> = A x<sub>k</sub> + B u<sub>k</sub>，&nbsp; |u<sub>k</sub>| ≤ max<sub>acc</sub>
+  </div>
+  <ul>
+    <li><code>Q = diag(Q_yaw)</code>：<code>Q_yaw = [9e6, 0]</code>，惩罚位置误差和速度误差；</li>
+    <li><code>R = diag(R_yaw)</code>：<code>R_yaw = [100]</code>，惩罚加速度，越大越平滑；</li>
+    <li>yaw 与 pitch 用两套完全独立的 TinyMPC 求解器（<code>yaw_solver_</code> / <code>pitch_solver_</code>），pitch 的 <code>max_pitch_acc = 100</code>、<code>R_pitch = 1</code>。</li>
+  </ul>
+
+  <h3>7.3 参考轨迹 <code>traj</code> 是怎么来的</h3>
+  <p><code>Planner::get_trajectory()</code> 先把 EKF 状态从 <code>-0.51 s</code> 开始预测，再生成 100 列参考轨迹，覆盖 <code>-0.50 s ~ +0.49 s</code>（每列 10 ms），每列存 <code>[yaw_rel, yaw_vel, pitch, pitch_vel]</code>：</p>
+  <ol>
+    <li>先把目标状态 <code>predict(-0.51 s)</code>，然后每次 <code>predict(DT)</code> 向前推进一步；</li>
+    <li>每一步用当前最近装甲板调用 <code>aim()</code>：算方位角 + 弹道 pitch + <code>yaw_offset/pitch_offset</code>；</li>
+    <li>用前后两列差分得到 <code>yaw_vel</code>、<code>pitch_vel</code>（作为前馈参考）；</li>
+    <li>yaw 列存相对 <code>yaw0</code> 的差值（<code>yaw - yaw0</code>），pitch 存绝对角。</li>
+  </ol>
+
+  <div class="timeline-wrap">
+  <div class="timeline">
+    <div class="tl-mark" style="left:0"><span>-0.5 s（col 0）</span></div>
+    <div class="tl-mark" style="left:50%"><span>当前 t=0（col 50 = HALF_HORIZON）</span></div>
+    <div class="tl-mark end" style="left:100%"><span>+0.49 s（col 99）</span></div>
+    <div class="tl-band band-pred" style="left:0;width:100%">参考轨迹 traj：每个时间点预测目标位置 + 弹道解算 → 期望 yaw/pitch + 速度前馈</div>
+    <div class="tl-band band-follow" style="left:0;width:100%;top:78px">MPC 规划轨迹 solution-&gt;x：满足 |u| ≤ max_acc 的平滑版本</div>
+    <div class="tl-now" style="left:50%"><span>现在</span></div>
+    <div class="tl-fire" style="left:52%"><span>fire_col=52（+20 ms）</span></div>
+  </div>
+  </div>
+
+  <h3>7.4 TinyMPC 调用流程（对应 <code>planner.cpp</code>）</h3>
+  <pre><code>// 1) 构建求解器（构造函数里做一次）
+Eigen::MatrixXd A{{1, DT}, {0, 1}};
+Eigen::MatrixXd B{{0}, {DT}};
+Eigen::VectorXd f{{0, 0}};
+Eigen::Matrix&lt;double, 2, 1&gt; Qv{{Q_yaw[0], Q_yaw[1]}};
+Eigen::Matrix&lt;double, 1, 1&gt; Rv{{R_yaw[0]}};
+tiny_setup(&amp;yaw_solver_, A, B, f, Qv.asDiagonal(), Rv.asDiagonal(),
+           1.0, 2, 1, HORIZON, 0);          // rho=1, nx=2, nu=1, N=100
+
+// 输入约束：加速度 |u| ≤ max_yaw_acc
+Eigen::MatrixXd u_min = Eigen::MatrixXd::Constant(1, HORIZON - 1, -max_yaw_acc);
+Eigen::MatrixXd u_max = Eigen::MatrixXd::Constant(1, HORIZON - 1,  max_yaw_acc);
+tiny_set_bound_constraints(yaw_solver_, x_min, x_max, u_min, u_max);
+yaw_solver_-&gt;settings-&gt;max_iter = 50;
+
+// 2) 每个控制周期求解
+Eigen::VectorXd x0(2);
+x0 &lt;&lt; traj(0, 0), traj(1, 0);             // 起始状态 = 参考轨迹第 0 列
+tiny_set_x0(yaw_solver_, x0);
+yaw_solver_-&gt;work-&gt;Xref = traj.block(0, 0, 2, HORIZON);
+tiny_solve(yaw_solver_);
+
+// 3) 取解：一定用 solution（已投影到约束），不要用 work（ADMM 中间变量）
+plan.yaw     = tools::limit_rad(yaw_solver_-&gt;solution-&gt;x(0, HALF_HORIZON) + yaw0);
+plan.yaw_vel = yaw_solver_-&gt;solution-&gt;x(1, HALF_HORIZON);
+plan.yaw_acc = yaw_solver_-&gt;solution-&gt;u(0, HALF_HORIZON);
+// pitch 同理，用 pitch_solver_</code></pre>
+  <div class="callout warn">
+    <span class="t">两个必须知道的实现细节</span>
+    ① TinyMPC 的 <code>work-&gt;x / work-&gt;u</code> 是 ADMM 迭代中的<strong>未投影变量</strong>，可能超过 <code>max_yaw_acc</code> 约 1.2 倍；只有 <code>solution-&gt;x/u</code> 才是满足约束的可行解，代码注释特意强调过。② <code>mpc_max_iter</code> 默认 10 时约束收敛不够，配置里设为 50。
+  </div>
+
+  <h3>7.5 开火决策与小陀螺中心瞄准</h3>
+  <pre><code>// 普通模式：比较未来 20ms 处（HALF_HORIZON + 2）参考轨迹与规划轨迹的角误差
+const int fire_col = HALF_HORIZON + 2;
+plan.fire = std::hypot(
+  traj(0, fire_col) - yaw_solver_-&gt;solution-&gt;x(0, fire_col),
+  traj(2, fire_col) - pitch_solver_-&gt;solution-&gt;x(0, fire_col)) &lt; fire_thresh_;
+
+// 高速自转模式：|w| &gt; spin_center_speed_ 且 armor_num == 4
+// 参考轨迹改为瞄准旋转中心 (x[0], x[2], x[4])
+// 开火条件：最近装甲板的预测瞄准方向与规划朝向的角误差 &lt; spin_fire_thresh_
+double err = std::hypot(armor_aim(0) - plan_yaw_at_fire, armor_aim(1) - plan_pitch_at_fire);
+plan.fire = err &lt; spin_fire_thresh_;</code></pre>
+  <p>为什么用小陀螺中心瞄准：装甲板轮流出现，追板会让云台左右横跳；瞄准中心后云台稳定，只在装甲扫过瞄准线的一瞬间开火。参数在 <code>configs/irayple_mpc.yaml</code>：<code>spin_center_speed: 3.0</code>、<code>spin_fire_thresh: 0.06</code>；设 <code>spin_center_speed: 0</code> 可关闭。</p>
+
+  <h3>7.6 MPC 参数怎么看、怎么调</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>参数</th><th>增大后的效果</th><th>减小后的效果</th><th>调试建议</th></tr></thead>
+    <tbody>
+      <tr><td><code>Q_yaw</code>（位置项）</td><td>更贴参考轨迹、响应更凶</td><td>跟踪松、稳态误差大</td><td>先保持 9e6；若云台明显跟不上再配合 R 调</td></tr>
+      <tr><td><code>R_yaw</code></td><td>轨迹更平滑、加速度小、滞后增大</td><td>响应快但容易抖/超调</td><td>当前 100；出现高频加减速就增大</td></tr>
+      <tr><td><code>max_yaw_acc</code></td><td>允许更激进，但可能超出云台能力</td><td>更保守、容易滞后</td><td>按实车云台能力；太大反而频繁饱和</td></tr>
+      <tr><td><code>max_pitch_acc</code> / <code>R_pitch</code></td><td>—</td><td>—</td><td>pitch 惯量小，当前 100 / 1 足够</td></tr>
+      <tr><td><code>mpc_max_iter</code></td><td>约束收敛更好、耗时增加</td><td>可能违约</td><td>50（默认 10 不够）</td></tr>
+      <tr><td><code>fire_thresh</code></td><td>更多开火、命中率可能下降</td><td>省弹、但可能打不出</td><td>0.0035 rad 起调；与 <code>spin_fire_thresh</code> 都设 0 可完全禁止开火</td></tr>
+      <tr><td><code>spin_fire_thresh</code></td><td>小陀螺更多开火</td><td>只在对准时打</td><td>结合中心瞄准实测</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>7.7 自己实现 MPC 的路线</h3>
+  <ol>
+    <li>先实现单轴 yaw 的 TinyMPC：固定参考为一条斜坡/三角波，验证 <code>solution-&gt;x</code> 满足加速度约束、无超调；</li>
+    <li>接入 <code>get_trajectory()</code>：用 EKF 状态预测未来目标，生成 <code>traj</code>；在 PlotJuggler 里对比 <code>plan_yaw</code> 与 <code>traj</code>；</li>
+    <li>加 pitch 轴与弹道；</li>
+    <li>加开火判断（先在仿真里看 <code>fire/fired</code> 与命中率）；</li>
+    <li>加小陀螺中心模式；</li>
+    <li>上车前用 <code>planner_test_offline</code> 或 <code>standard_sim</code> 验证。README 里也提到另一种显式搜索方案（五次多项式过渡），仿真验证过、国赛用的是隐式 TinyMPC 方案。</li>
+  </ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="timing">
+  <h2><span class="num">8</span>时间同步、延迟与多线程</h2>
+  <p class="lead">PDF 6.4.2 的延迟表是自瞄的“物理天花板”。你可以把检测、估计、规划都做对，但时间对不上，就永远打不准。</p>
+
+  <h3>8.1 延迟链（PDF + 本仓库）</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>环节</th><th>典型耗时</th><th>PDF 评估</th><th>本仓库处理</th></tr></thead>
+    <tbody>
+      <tr><td>相机曝光</td><td>3–10 ms（本车高帧率配置 10 ms）</td><td>可忽略</td><td>图像自带时间戳 <code>t</code>，后续都以它为基准</td></tr>
+      <tr><td>图像传输 / 取流</td><td>几 ms</td><td>不重要</td><td><code>io::Camera::read</code> 返回时间戳</td></tr>
+      <tr><td>检测（传统 / YOLO）</td><td>传统 1–3 ms；神经网络 5–20 ms</td><td>不重要</td><td>主线程检测；<code>auto_aim_debug_mpc</code> 可看耗时</td></tr>
+      <tr><td>PnP / UVL 更新</td><td>约 1 ms 或更少</td><td>忽略</td><td><code>Solver</code> / <code>Target::update_uvl</code></td></tr>
+      <tr><td>PC → 下位机通信</td><td>几 ms</td><td>不重要</td><td>MC02 串口帧，规划线程 10 ms 周期发送</td></tr>
+      <tr><td>电机动作</td><td>~100 ms（取决于控制算法/惯量）</td><td>较重要</td><td>下位机闭环 + MPC 速度/加速度前馈</td></tr>
+      <tr><td>弹链空程</td><td>~100 ms（取决于弹速）</td><td>较重要</td><td>由 <code>high/low_speed_delay_time</code> 与实测补偿</td></tr>
+      <tr><td><strong>子弹飞行</strong></td><td>300–700 ms</td><td><strong>极其重要</strong></td><td><code>tools::Trajectory::fly_time</code> + 预测</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>8.2 代码里的时间处理</h3>
+  <ul>
+    <li><strong>四元数插值</strong>：<code>Gimbal::q(t)</code> 用图像时间戳在 MC02 四元数队列里找前后两帧做 slerp；</li>
+    <li><strong>目标预测</strong>：<code>Target::predict(t)</code> 用“目标时间戳 <code>t_</code> → 新时间戳”的差值算 dt；<code>Planner::plan(optional&lt;Target&gt;)</code> 先按 <code>decision_speed</code> 选择 delay，再 <code>target.predict(now + delay)</code>；</li>
+    <li><strong>规划窗口</strong>：<code>get_trajectory</code> 从 <code>-0.5 s</code> 预测到 <code>+0.5 s</code>；开火判断用 <code>+20 ms</code>（<code>fire_col=52</code>）；</li>
+    <li><strong>大间隔保护</strong>：<code>Tracker::track</code> 中 <code>dt &gt; 0.25 s</code> 强制 <code>lost</code>；</li>
+    <li><strong>录制复盘</strong>：<code>tools::Recorder</code> 把每帧图像 + 四元数 + 时间戳存到 <code>records/</code>，可用 <code>auto_aim_test</code> 离线复现。</li>
+  </ul>
+
+  <h3>8.3 如何测量与调时间参数</h3>
+  <ol>
+    <li>用 <code>PlotJuggler</code> 同时看 <code>gimbal_yaw/pitch</code> 和 <code>plan_yaw/pitch</code>：观察云台相对规划的滞后量（Peak/相位差）；</li>
+    <li>用慢动作视频（高帧率手机/相机拍云台和靶子）测“发出开火 → 枪口出弹 → 命中”的时间差；</li>
+    <li>调整 <code>high_speed_delay_time</code> / <code>low_speed_delay_time</code>：它们加在目标预测时间上，补偿检测/通信/控制延迟；<strong>不要和子弹飞行时间重复计算</strong>（飞行时间已由 <code>Trajectory</code> 和 <code>predict(fly_time)</code> 计入）；</li>
+    <li>README 提到国赛时这个“其它延迟总和”约 15 ms（作为调试参数通过慢动作/击杀时间调整）；本仓库 <code>auto_aim_debug_mpc</code> 的开火判断固定多看 20 ms。</li>
+  </ol>
+  <div class="callout warn">
+    <span class="t">时间对齐的常见事故</span>
+    ① 用 <code>std::chrono::steady_clock::now()</code> 代替图像时间戳做预测 → 引入不确定延迟；② 四元数队列溢出/断流，<code>q(t)</code> 插值拿到过期数据；③ 双实例同时抢串口导致状态错乱（已用 flock 防护）；④ 相机高帧率下曝光/传输抖动导致 dt 忽大忽小，EKF 过程噪声需按实际 dt 更新（<code>Target::predict</code> 已按 dt 计算 Q 矩阵）。
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="checklist">
+  <h2><span class="num">9</span>实车调试 Checklist</h2>
+  <p class="lead">按顺序勾选；勾选状态会保存在你的浏览器本地（<code>localStorage</code>），刷新不丢。</p>
+  <div class="progress"><i id="chkProgress"></i></div>
+  <p class="small muted" id="chkCount">0 / 0</p>
+
+  <h3>A. 安全</h3>
+  <div class="checklist">
+    <label class="check"><input type="checkbox" data-key="a1"><span><b>车体架空 / 拆掉弹丸 / 发射断电</b><span class="hint">云台可能突然转动；实弹前先确认靶区安全</span></span></label>
+    <label class="check"><input type="checkbox" data-key="a2"><span><b>急停可用、云台限位/线缆余量确认</b><span class="hint">避免云台大角度旋转扯线或撞车体</span></span></label>
+    <label class="check"><input type="checkbox" data-key="a3"><span><b>同一时刻只运行一个相机/串口程序</b><span class="hint"><code>pgrep -af 'camera|auto_aim|standard'</code>；用 <code>pkill -INT</code> 关闭</span></span></label>
+    <label class="check"><input type="checkbox" data-key="a4"><span><b>知道如何禁止开火</b><span class="hint">临时把 <code>fire_thresh: 0</code> 和 <code>spin_fire_thresh: 0</code> 都设为 0；MPC 版没有 <code>auto_fire</code> 开关</span></span></label>
+  </div>
+
+  <h3>B. 硬件与环境</h3>
+  <div class="checklist">
+    <label class="check"><input type="checkbox" data-key="b1"><span><b>依赖齐全、<code>cmake --build build</code> 通过</b><span class="hint">OpenCV / Eigen / yaml-cpp / fmt / spdlog / nlohmann_json / OpenVINO / serial</span></span></label>
+    <label class="check"><input type="checkbox" data-key="b2"><span><b>相机网卡 LOWER_UP 且能 ping 通</b><span class="hint"><code>ip -br link</code>、<code>ping 192.168.31.88</code></span></span></label>
+    <label class="check"><input type="checkbox" data-key="b3"><span><b><code>camera_test</code> 画面正常、分辨率 1280×1024、FPS 正常</b><span class="hint">92fps 配置下曝光 ≤10.8 ms；不要 <code>kill -9</code></span></span></label>
+    <label class="check"><input type="checkbox" data-key="b4"><span><b><code>com_port</code> 使用 <code>/dev/serial/by-id/...</code> 且当前存在</b><span class="hint"><code>ls -l /dev/serial/by-id/</code>；当前用户在 dialout 组</span></span></label>
+    <label class="check"><input type="checkbox" data-key="b5"><span><b><code>gimbal_mc02_comm_test</code> 收帧正常</b><span class="hint">无 CRC/解码错误；四元数模长≈1；yaw/pitch/弹速/弹数合理</span></span></label>
+  </div>
+
+  <h3>C. 检测</h3>
+  <div class="checklist">
+    <label class="check"><input type="checkbox" data-key="c1"><span><b><code>enemy_color</code> 与实车目标颜色一致</b><span class="hint">红方 red / 蓝方 blue；错了会全部被 Tracker 过滤</span></span></label>
+    <label class="check"><input type="checkbox" data-key="c2"><span><b><code>camera_detect_test</code> 稳定出框</b><span class="hint">YOLO 和 <code>-t=true</code> 传统都能测；按 <code>s</code> 存截图</span></span></label>
+    <label class="check"><input type="checkbox" data-key="c3"><span><b>曝光/增益/阈值/置信度按现场光照调过</b><span class="hint"><code>exposure_ms</code>、<code>gain</code>、<code>threshold</code>、<code>min_confidence</code>、<code>score_threshold</code></span></span></label>
+    <label class="check"><input type="checkbox" data-key="c4"><span><b>编号分类状态明确</b><span class="hint">先放宽 <code>relax_type_check: true</code> 跑通；补光/标定后再尝试关闭</span></span></label>
+  </div>
+
+  <h3>D. 标定</h3>
+  <div class="checklist">
+    <label class="check"><input type="checkbox" data-key="d1"><span><b><code>R_gimbal2imubody</code> 已确认</b><span class="hint">转云台看 yaw/pitch/roll 符号与物理运动一致</span></span></label>
+    <label class="check"><input type="checkbox" data-key="d2"><span><b>标定板 10×7、圆心距 40mm、分辨率 1280×1024 一致</b><span class="hint">换板子改 <code>calibration_irayple.yaml</code>（<code>capture_irayple</code> 从 yaml 读尺寸）</span></span></label>
+    <label class="check"><input type="checkbox" data-key="d3"><span><b>内参标定重投影误差 &lt; 0.5px 并写入 yaml</b><span class="hint"><code>camera_matrix</code>、<code>distort_coeffs</code>；标定后锁紧镜头</span></span></label>
+    <label class="check"><input type="checkbox" data-key="d4"><span><b>外参采集 15–30 组（jpg+txt），四元数来自 MC02/<code>io::Gimbal</code></b><span class="hint">标定板固定，云台多姿态（含 pitch 变化）</span></span></label>
+    <label class="check"><input type="checkbox" data-key="d5"><span><b>外参结果的偏角合理、<code>t_camera2gimbal</code> 厘米级且方向正确</b><span class="hint"><code>calibrate_handeye</code> / <code>calibrate_robotworld_handeye</code> 输出注释</span></span></label>
+    <label class="check"><input type="checkbox" data-key="d6"><span><b><code>reprojection</code> 绿框贴合装甲四角</b><span class="hint"><code>auto_aim_debug_mpc</code></span></span></label>
+    <label class="check"><input type="checkbox" data-key="d7"><span><b>已知距离 2m/4m 误差几厘米内</b><span class="hint">卷尺实测对比解算距离</span></span></label>
+  </div>
+
+  <h3>E. 观测与闭环</h3>
+  <div class="checklist">
+    <label class="check"><input type="checkbox" data-key="e1"><span><b>标定完成后 <code>observation</code> 切到 <code>uvl</code>，初始化四点误差 &lt; 8px</b><span class="hint">若不稳定先用 <code>pnp</code> 排障；再调 <code>uvl.sigma_*</code></span></span></label>
+    <label class="check"><input type="checkbox" data-key="e2"><span><b>Tracker 能进入 <code>tracking</code>，不频繁 lost/temp_lost</b><span class="hint">看 <code>[Tracker] state</code> 日志；调 <code>min_detect_count</code> 等</span></span></label>
+    <label class="check"><input type="checkbox" data-key="e3"><span><b><code>auto_aim_debug_mpc</code> 两个窗口正常，红框合理</b><span class="hint"><code>detection</code> + <code>reprojection</code>；按 <code>q</code> 退出</span></span></label>
+    <label class="check"><input type="checkbox" data-key="e4"><span><b>PlotJuggler / <code>SP_MON_CSV</code> 能看到 plan 与 gimbal 曲线</b><span class="hint">重点看 <code>plan_yaw_acc</code>、<code>gimbal_yaw</code> 跟随、<code>fire/fired</code></span></span></label>
+    <label class="check"><input type="checkbox" data-key="e5"><span><b>空载下云台跟随平滑、无明显抖振/超调</b><span class="hint">抖 → 调大 <code>R_yaw</code> 或减小 <code>max_yaw_acc</code>；查 EKF w/r</span></span></label>
+  </div>
+
+  <h3>F. 实弹</h3>
+  <div class="checklist">
+    <label class="check"><input type="checkbox" data-key="f1"><span><b>2m 固定靶调 <code>yaw_offset</code> / <code>pitch_offset</code></b><span class="hint">按弹着点偏左/右、偏上/下调（度）；不要抄 standard3 的 2 / 6.5</span></span></label>
+    <label class="check"><input type="checkbox" data-key="f2"><span><b>4m 复核弹道与弹速</b><span class="hint">MC02 上报弹速；必要时微调 <code>pitch_offset</code></span></span></label>
+    <label class="check"><input type="checkbox" data-key="f3"><span><b>固定靶连发命中率可接受</b><span class="hint">调 <code>fire_thresh</code>；记录发弹数与命中</span></span></label>
+    <label class="check"><input type="checkbox" data-key="f4"><span><b>移动靶 / 小陀螺调参完成</b><span class="hint"><code>ekf_omega_acc_var</code>、<code>spin_center_speed</code>、<code>spin_fire_thresh</code>、<code>fire_thresh</code></span></span></label>
+    <label class="check"><input type="checkbox" data-key="f5"><span><b>最终参数 / 标定结果已备份</b><span class="hint">保存 yaml、标定输出、关键日志/CSV</span></span></label>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="design">
+  <h2><span class="num">10</span>系统设计规格（Design Spec）</h2>
+  <p class="lead">前面章节回答“是什么、怎么做、怎么调”；本章把这些内容提升为一份可评审、可维护、可验收的设计文档：设计边界、模块契约、核心时序、并发与时间、关键决策（ADR）、异常安全、性能预算、测试验收与风险演进。</p>
+
+  <h3 id="design-goals">10.1 设计目标与边界</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>维度</th><th>设计目标</th><th>约束 / 非目标</th></tr></thead>
+    <tbody>
+      <tr><td>功能</td><td>装甲板检测 → 状态估计 → 弹道与提前量 → MPC 轨迹规划 → 开火决策 → MC02 下发；支持 PnP/UVL 双观测链路与小陀螺中心瞄准</td><td>不负责底盘/导航/雷达；<code>omniperception</code> 仅预留接口</td></tr>
+      <tr><td>实时性</td><td>相机上限 92 fps；规划线程 10 ms 周期；单次 MPC 求解 &lt; 1 ms（README 实测）；检测与跟踪在下一帧到来前完成</td><td>不做毫秒级硬实时保证，依赖 Linux 普通调度；不保证极端掉帧下无延迟</td></tr>
+      <tr><td>精度</td><td>内参重投影 &lt; 0.5 px；UVL 初始化四点误差 &lt; 8 px；重投影框贴合；提前量与弹道误差可通过实弹补偿</td><td>弹道不含空气阻力、不含自身运动（README 列为未来方向）</td></tr>
+      <tr><td>可靠性</td><td>短暂遮挡可外推；发散/NIS 检测可自恢复；串口独占、断线重连；退出时发送不控制帧</td><td>单相机、单进程；不保证相机断流自动恢复（需重启进程/程序）</td></tr>
+      <tr><td>可标定性</td><td>内参、外参、<code>R_gimbal2imubody</code>、<code>yaw/pitch_offset</code> 分层独立标定/调试</td><td>当前标定采集工具面向 CBoard，MC02 车需适配；无自动标定流水线</td></tr>
+      <tr><td>可调试性</td><td>调试版双窗口、Plotter/CSV、MC02 原始抓包、<code>SP_*</code> 环境变量、仿真闭环、录制回放</td><td>无集中式 Web/日志管理后台；依赖命令行与日志</td></tr>
+      <tr><td>部署</td><td>无 ROS 依赖，CMake 构建；支持 <code>setsid</code> 后台与自启动脚本</td><td>依赖 OpenVINO 路径与相机 SDK；换机器需重新配置</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="design-arch">10.2 架构与模块依赖</h3>
+  <p>仓库按“应用层 → 任务层 → 硬件抽象层 → 工具层”分层，依赖方向严格向下：</p>
+  <div class="flow vertical">
+    <div class="node"><b>应用层 <code>src/</code></b><span><code>standard_mpc</code>（实车）、<code>auto_aim_debug_mpc</code>（调试）、<code>standard</code>（旧 CBoard 链路）、<code>*_sim</code>（仿真）——负责对象组装、线程启动、模式分发与退出</span></div>
+    <div class="arr">↓</div>
+    <div class="node"><b>任务层 <code>tasks/</code></b><span><code>auto_aim</code>（YOLO/Detector、Solver、UVL、Target、Tracker、Planner、Aimer/Shooter）、<code>auto_buff</code>、<code>omniperception</code>——纯算法与状态机</span></div>
+    <div class="arr">↓</div>
+    <div class="node"><b>硬件抽象层 <code>io/</code></b><span><code>Camera</code>（mindvision/hikrobot/irayple）、<code>Gimbal</code>（MC02 串口）、<code>CBoard</code>（CAN）、<code>sim</code>（rm_aim_sim）——屏蔽设备协议</span></div>
+    <div class="arr">↓</div>
+    <div class="node"><b>工具层 <code>tools/</code></b><span><code>Trajectory</code>、<code>ExtendedKalmanFilter</code>、<code>ThreadSafeQueue</code>、<code>Recorder</code>、<code>Plotter</code>、<code>math_tools</code>、<code>logger</code>、<code>yaml</code>、<code>crc</code></span></div>
+  </div>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>模块</th><th>输入</th><th>输出</th><th>依赖</th><th>主要失败模式 / 处理</th></tr></thead>
+    <tbody>
+      <tr><td><code>io::Camera</code></td><td>YAML（<code>camera_name</code>、曝光/增益/帧率/序列号）</td><td><code>cv::Mat img</code> + <code>time_point t</code></td><td>iRAYPLE SDK 等</td><td>设备占用/掉线：SDK 异常或阻塞；需重启程序并等重连</td></tr>
+      <tr><td><code>io::Gimbal</code></td><td>YAML（<code>com_port</code>、<code>baudrate</code>）</td><td><code>GimbalState</code>、四元数队列 <code>q(t)</code></td><td><code>serial</code>、<code>mc02_protocol</code>、<code>crc</code></td><td>串口被占：<code>flock</code> 失败退出；读错误/超时：退避并重连</td></tr>
+      <tr><td><code>auto_aim::YOLO</code> / <code>Detector</code></td><td>BGR 图像 + YAML 阈值</td><td><code>std::list&lt;Armor&gt;</code></td><td>OpenVINO / OpenCV / tiny_resnet</td><td>漏检、误检、编号抖动；通过阈值、颜色校验、<code>relax_type_check</code>、Tracker 确认抑制</td></tr>
+      <tr><td><code>auto_aim::Solver</code></td><td><code>Armor</code>、标定参数、<code>q</code></td><td>相机/云台/世界位姿、重投影点</td><td>OpenCV calib3d、Eigen</td><td>标定错误→重投影偏差；UVL 初始化误差 &gt; 8 px 时跳过</td></tr>
+      <tr><td><code>auto_aim::Tracker</code> / <code>Target</code></td><td>装甲板列表、时间戳</td><td>整车状态（13 维 EKF）或空</td><td><code>ExtendedKalmanFilter</code>、<code>UvlModel</code></td><td>发散 / NIS 失败 → <code>lost</code>；短暂丢失 → <code>temp_lost</code> 外推</td></tr>
+      <tr><td><code>auto_aim::Planner</code></td><td><code>Target</code>、弹速</td><td><code>Plan</code>（yaw/pitch/vel/acc/fire）</td><td><code>Trajectory</code>、TinyMPC</td><td>弹道无解 → 捕获异常返回 <code>{false}</code>；非法弹速兜底 22 m/s</td></tr>
+      <tr><td><code>tools::Plotter</code> / <code>Recorder</code></td><td>调试数据 / 图像+四元数</td><td>UDP JSON / 视频+文本</td><td>socket、OpenCV VideoWriter</td><td>不影响主链路；仅调试用途</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout">
+    <span class="t">配置设计：单文件、各模块自读</span>
+    当前没有集中式 <code>Config</code> 结构：各模块构造函数各自 <code>YAML::LoadFile(config_path)</code>，必填键缺失会抛异常，可选键用 <code>if (yaml["key"])</code> 保护。优点是加参数不改公共头文件；代价是<strong>键名无统一 schema 校验</strong>，拼错时可能静默走默认值。维护时请以 <code>configs/irayple_mpc.yaml</code> 为唯一真源，并在改动后跑一次启动自检。
+  </div>
+
+  <h3 id="design-data">10.3 关键数据结构与接口契约</h3>
+  <h4>① <code>auto_aim::Armor</code>（检测 → 解算 → 跟踪 的统一载体）</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>字段</th><th>约定 / 单位</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>color</code></td><td><code>red / blue / extinguish / purple</code></td><td>用于敌方颜色过滤和红蓝判断</td></tr>
+      <tr><td><code>points</code></td><td>4 个像素点，顺序：左上、右上、右下、左下</td><td><strong>必须与 PnP 的 3D 点顺序一致</strong>，否则位姿翻转</td></tr>
+      <tr><td><code>name / type</code></td><td><code>one..five/sentry/outpost/base/not_armor</code>；<code>small/big</code></td><td>编号与装甲大小；放宽模式下可能统一为 <code>three/small</code></td></tr>
+      <tr><td><code>priority</code></td><td><code>ArmorPriority</code>，默认 <code>fifth</code></td><td>Tracker 排序用；<strong>必须默认初始化</strong>（否则 sort 用未初始化值）</td></tr>
+      <tr><td><code>xyz_in_gimbal / world</code></td><td>m（运行时）</td><td>解算输出；<code>xyz_in_world = R_g2w · (R_c2g · p_cam + t_c2g)</code></td></tr>
+      <tr><td><code>ypr_in_gimbal / world</code></td><td>rad</td><td>装甲板姿态角</td></tr>
+      <tr><td><code>ypd_in_world</code></td><td>rad / rad / m</td><td>球坐标（yaw, pitch, distance）</td></tr>
+      <tr><td><code>confidence / box / pattern</code></td><td>0–1 / 像素 / 图像</td><td>检测置信度、检测框、图案 patch</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>② <code>Target</code> 状态向量与不变量</h4>
+  <p>13 维状态：<code>[x, vx, y, vy, z, vz, a, w, r, l, h, ax, ay]</code>。状态不变量由 <code>clamp_state()</code> 与 <code>diverged()</code> 共同维护：</p>
+  <ul>
+    <li><code>r ∈ [0, 0.5]</code>（前哨站/基地下限 0.05 m）；<code>r + l</code> 同区间；<code>h ∈ [-0.5, 0.5]</code>；</li>
+    <li><code>w ∈ [-35, 35]</code> rad/s；<code>ax, ay ∈ [-20, 20]</code> m/s²；角度 <code>a</code> 归一化到 <code>(-π, π]</code>；</li>
+    <li>普通车辆/平衡车（big 3/4/5）为 4 块/2 块板，半径初值 0.2 m；前哨站 3 块板半径 0.2765 m；基地 3 块板半径 0.3205 m；</li>
+    <li><code>diverged()</code>：状态含非有限值或 <code>r / r+l</code> 越界；<code>convergened()</code>：普通目标更新 &gt; 3 次且未发散（前哨站 &gt; 10 次）。</li>
+  </ul>
+
+  <h4>③ <code>auto_aim::Plan</code>（Planner 输出契约）</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>字段</th><th>类型 / 单位</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><td><code>control</code></td><td>bool</td><td>是否有有效目标；false 时下发 <code>mode=0</code></td></tr>
+      <tr><td><code>fire</code></td><td>bool</td><td>是否开火（结合 <code>fire_thresh</code> 或 <code>spin_fire_thresh</code>）</td></tr>
+      <tr><td><code>target_yaw / target_pitch</code></td><td>rad</td><td>参考轨迹在 <code>HALF_HORIZON</code>（当前时刻）处值，调试/监控用</td></tr>
+      <tr><td><code>yaw / yaw_vel / yaw_acc</code></td><td>rad, rad/s, rad/s²</td><td>MPC 可行解在 <code>HALF_HORIZON</code> 处的位置/速度/加速度前馈</td></tr>
+      <tr><td><code>pitch / pitch_vel / pitch_acc</code></td><td>rad, rad/s, rad/s²</td><td>同上（俯仰；向上为负）</td></tr>
+      <tr><td><code>center_aim</code></td><td>bool</td><td>是否处于高速自转“瞄准旋转中心”模式（仅调试/监控）</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>④ MC02 协议帧（<code>io/gimbal/mc02_protocol.hpp</code>）</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>方向</th><th>帧长度 / 结构</th><th>字段</th><th>语义</th></tr></thead>
+    <tbody>
+      <tr><td>MC02 → PC</td><td>46 B（数据 39 B），cmd_id = <code>0x01</code></td><td><code>color, q[4](wxyz), yaw, yaw_vel, pitch, pitch_vel, bullet_speed, bullet_count</code></td><td>四元数用于 <code>q(t)</code> 插值；yaw/pitch/vel 用于监控与下层；弹速参与弹道；弹数用于统计</td></tr>
+      <tr><td>PC → MC02</td><td>32 B（数据 25 B），cmd_id = <code>0x11</code></td><td><code>mode, yaw, yaw_vel, yaw_acc, pitch, pitch_vel, pitch_acc</code></td><td><code>mode</code>：0 不控制 / 1 控云台不开火 / 2 控云台并开火；角度与角速度、加速度均为 rad 制</td></tr>
+      <tr><td>帧格式</td><td>帧头 <code>0x5A</code> + 长度 + cmd_id + CRC8 + data + CRC16</td><td>小端序；CRC8 覆盖前 4 字节，CRC16 覆盖除 CRC16 外整帧</td><td>解码前校验帧头/长度/cmd_id/CRC8/CRC16；另有 <code>validate_to_pc_data()</code> 做范围/模长/NaN 检查</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4>⑤ 单位与符号约定（最容易出错，单独列出）</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>类别</th><th>单位 / 符号</th><th>涉及位置</th></tr></thead>
+    <tbody>
+      <tr><td>运行时几何</td><td>米（m）、弧度（rad）、秒（s）</td><td><code>Armor</code>、<code>Target</code>、<code>Planner</code>、<code>Trajectory</code>、MC02 帧</td></tr>
+      <tr><td>标定板与标定程序</td><td>毫米（mm），输出平移转米（<code>/1e3</code>）</td><td><code>calibration/*.cpp</code>、<code>configs/calibration*.yaml</code></td></tr>
+      <tr><td>配置中的角度（度）</td><td>代码内除以 57.3 转 rad</td><td><code>yaw_offset</code>、<code>pitch_offset</code>、<code>comming_angle</code>、<code>leaving_angle</code>、<code>max_angle_error</code>、<code>max_rectangular_error</code>、<code>first/second_tolerance</code></td></tr>
+      <tr><td>配置中的角度（弧度）</td><td>直接使用 rad</td><td><code>fire_thresh</code>、<code>spin_fire_thresh</code>、<code>uvl.sigma_angle</code></td></tr>
+      <tr><td>俯仰符号</td><td>弹道 <code>Trajectory::pitch</code> 抬头为正；发给云台 pitch <strong>向上为负</strong></td><td><code>tools/trajectory.cpp</code>、<code>Planner::aim()</code>、<code>Aimer::aim()</code></td></tr>
+      <tr><td>相机系 vs 云台系</td><td>相机：x 右 / y 下 / z 前；云台/世界：x 前 / y 左 / z 上</td><td><code>Solver</code>、<code>R_camera2gimbal</code>、<code>reproject_armor</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="design-flow">10.4 核心流程与时序</h3>
+  <h4>① 一帧的主链路时序（<code>standard_mpc</code> / <code>auto_aim_debug_mpc</code>）</h4>
+  <ol class="steps">
+    <li><b>取图 + 时间戳</b><code>camera.read(img, t)</code> 返回图像与 <code>steady_clock</code> 时间戳。</li>
+    <li><b>姿态对齐</b><code>q = gimbal.q(t)</code> 在 MC02 四元数队列里按时间戳 slerp；<code>solver.set_R_gimbal2world(q)</code>。</li>
+    <li><b>检测</b><code>yolo.detect(img)</code>：YOLO 关键点 + 传统检测器融合，输出 <code>std::list&lt;Armor&gt;</code>。</li>
+    <li><b>跟踪</b><code>tracker.track(armors, t)</code>：颜色过滤 → 排序 → <code>set_target</code>/<code>update_target</code> → 状态机 → 发散/NIS 检查 → 输出 <code>Target</code>（<code>lost/detecting</code> 返回空）。</li>
+    <li><b>入队</b>目标写入容量 1 的 <code>target_queue</code>（<code>PopWhenFull=true</code> 覆盖旧值）；无目标写入 <code>nullopt</code>。</li>
+    <li><b>规划线程</b>（10 ms 周期）：<code>planner.plan(target, bullet_speed)</code> → <code>gimbal.send(plan.control, plan.fire, yaw/vel/acc, pitch/vel/acc)</code>。</li>
+    <li><b>执行与回流</b>MC02 下位机执行控制；同时其上行帧持续回传四元数与云台状态，进入队列供下一帧对齐。</li>
+  </ol>
+
+  <h4>② Tracker 状态机与关键分支</h4>
+  <div class="table-wrap"><table>
+    <thead><tr><th>状态 / 分支</th><th>进入条件</th><th>行为</th><th>输出</th></tr></thead>
+    <tbody>
+      <tr><td><code>lost</code></td><td>初始、超时、发散、NIS 失败过多</td><td>尝试 <code>set_target</code>（UVL 初始化或 PnP）</td><td>无</td></tr>
+      <tr><td><code>detecting</code></td><td>首次命中或切换目标</td><td>累计 <code>min_detect_count</code> 帧；允许 <code>max_detect_miss_count</code> 次漏检</td><td>无</td></tr>
+      <tr><td><code>tracking</code></td><td>确认帧数达标</td><td>每帧预测 + 更新；新目标优先级更高时切换</td><td>输出 <code>Target</code></td></tr>
+      <tr><td><code>temp_lost</code></td><td><code>tracking</code> 中某帧未命中</td><td>继续外推，最多 <code>max_temp_lost_count</code>（前哨站 <code>outpost_max_temp_lost_count</code>）帧</td><td>仍在超时前输出</td></tr>
+      <tr><td>UVL 初始化</td><td>观测 <code>uvl</code> 且四点存在</td><td><code>solve_uvl</code> 拟合大小装甲与 yaw，误差 &gt; 8 px 或距离不在 [0.3, 15] m / |z| &gt; 3 m 则跳过</td><td>成功才建 <code>Target</code></td></tr>
+      <tr><td>PnP 更新</td><td>观测 <code>pnp</code></td><td>按编号/大小过滤，重投影求 <code>yaw_hint</code>，逆序更新使 <code>last_id</code> 停在最靠近图像中心的板</td><td>观测进入 EKF</td></tr>
+      <tr><td>NIS 发散</td><td>最近窗口失败比例 ≥ 40%</td><td>记录日志 <code>Bad Converge Found!</code>，置 <code>lost</code></td><td>无（触发重捕）</td></tr>
+      <tr><td>大时间间隔</td><td><code>dt &gt; 0.25 s</code></td><td><code>state_ = "lost"</code></td><td>防止旧状态外推</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small muted">EKF 内部 NIS 卡方门限：4 维观测取 <code>χ²(4)</code> 的 95% 阈值 <code>9.4877</code>；滚动窗口默认 100 次。注意旧笔记里提到的 0.711 是 <code>χ²(1)</code> 的阈值（NEES 使用），不用于 4 维 NIS。</p>
+
+  <h4>③ Planner 执行流（<code>Planner::plan</code>）</h4>
+  <ol class="steps">
+    <li><b>空目标短路</b><code>!target.has_value()</code> → 返回 <code>{false}</code>（不发控制）。</li>
+    <li><b>延迟补偿</b>按 <code>|w| &gt; decision_speed</code> 选择 <code>high_speed_delay_time</code>/<code>low_speed_delay_time</code>，<code>target.predict(now + delay)</code>。</li>
+    <li><b>弹速兜底与初始飞行时间</b>弹速不在 [10, 25] m/s 时取 22 m/s；用最近装甲水平距离估一次 <code>Trajectory</code> 并 <code>target.predict(fly_time)</code>。</li>
+    <li><b>选择瞄准策略</b>当 <code>spin_center_speed &gt; 0</code>、<code>armor_num == 4</code> 且 <code>|w| &gt; spin_center_speed</code> 时进入 <code>aim_center</code>；否则跟随最近装甲板 <code>aim</code>。</li>
+    <li><b>生成参考轨迹</b><code>get_trajectory</code> 生成 100 列 <code>[yaw_rel, yaw_vel, pitch, pitch_vel]</code>；弹道无解抛异常，外层捕获并返回 <code>{false}</code>。</li>
+    <li><b>TinyMPC 求解</b>yaw/pitch 独立求解，输入约束 ±<code>max_yaw_acc</code> / ±<code>max_pitch_acc</code>，<code>mpc_max_iter</code> 次 ADMM；取 <code>solution-&gt;x/u</code> 的 <code>HALF_HORIZON</code> 列。</li>
+    <li><b>开火判定</b>普通模式在 <code>fire_col = HALF_HORIZON + 2</code>（+20 ms）比较参考与规划轨迹的角误差 &lt; <code>fire_thresh</code>；中心模式比较装甲预测方位与规划朝向 &lt; <code>spin_fire_thresh</code>。</li>
+  </ol>
+
+  <h3 id="design-concurrency">10.5 线程、并发与时间同步设计</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>线程 / 机制</th><th>职责</th><th>数据交互</th><th>同步策略</th></tr></thead>
+    <tbody>
+      <tr><td>主线程</td><td>取图、检测、跟踪、录制</td><td>读相机、读 <code>gimbal.q(t)</code>；写 <code>target_queue</code></td><td>单生产者写目标队列；<code>Recorder</code> 内部队列异步写盘</td></tr>
+      <tr><td><code>plan_thread</code></td><td>规划 + 下发控制</td><td>读 <code>target_queue</code>、<code>gimbal.state()</code>；调 <code>gimbal.send</code></td><td>10 ms 周期；目标为空或非 AUTO_AIM 时 200 ms 休眠；退出 join</td></tr>
+      <tr><td><code>Gimbal::read_thread</code></td><td>MC02 串口读、帧解析、重连</td><td>写四元数队列、更新 <code>state_</code>/<code>mode_</code></td><td>四元数队列容量 1000；<code>state_</code> 由 <code>mutex_</code> 保护；<code>tx_mutex_</code> 保护发送</td></tr>
+      <tr><td><code>target_queue</code></td><td>解耦采样率（≤92 Hz）与控制率（100 Hz）</td><td><code>ThreadSafeQueue&lt;optional&lt;Target&gt;, true&gt;(1)</code></td><td>满时丢弃旧值（最新语义），避免延迟累积</td></tr>
+      <tr><td>串口独占锁</td><td>防止双实例抢同一 tty</td><td><code>flock(LOCK_EX | LOCK_NB)</code></td><td>失败直接 <code>exit(1)</code> 并提示；析构释放</td></tr>
+      <tr><td>时间对齐</td><td>图像时间戳 ↔ 云台姿态</td><td><code>steady_clock::time_point</code></td><td><code>q(t)</code> 在有序队列中定位前后帧 slerp；<code>Target</code> 内部保存 <code>t_</code></td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout warn">
+    <span class="t">设计约束：时间戳必须在同一时钟域</span>
+    相机时间戳、MC02 接收时间戳、Tracker/Planner 全部使用 <code>std::chrono::steady_clock</code>。<strong>不要混用 <code>system_clock</code> 或各自设备硬件时间</strong>，否则 <code>q(t)</code> 插值与 <code>target.predict(t)</code> 会引入不可控偏移。
+  </div>
+
+  <h3 id="design-adr">10.6 关键设计决策与权衡（ADR）</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>决策</th><th>问题 / 背景</th><th>选择</th><th>代价与权衡</th><th>验证依据</th></tr></thead>
+    <tbody>
+      <tr><td>UVL 替代逐帧 PnP</td><td>远距离/斜视时 PnP 深度与姿态抖动大，观测噪声难建模</td><td>把左右灯条拆成 4 维 UVL 观测，用整车状态投影预测后做 EKF 更新；<code>solve_uvl</code> 仅用于初始化</td><td>依赖准确内参/外参与噪声参数；<code>match_gate</code>/NIS 敏感；保留 <code>observation: pnp</code> 回退</td><td><code>docs/uvl_observation.md</code>；仿真中平移/复合工况提升</td></tr>
+      <tr><td>13 维整车 EKF（含 CA）</td><td>每块板单独跟踪无法利用整车几何，旋转/半径/高度难约束</td><td>状态含 <code>r,l,h,w</code> 与 <code>ax,ay</code>（CA 在 x/y，z 保留 CV）；<code>clamp_state</code> 限幅</td><td>半径/高度在单板时弱可观；需调 <code>ekf_omega_acc_var</code>/<code>ekf_jerk_var</code>；部分车种（前哨站/基地）走 CV</td><td><code>tasks/auto_aim/target.cpp</code>；仿真变速端点误差显著下降</td></tr>
+      <tr><td>MPC 作为轨迹规划器</td><td>目标轨迹在小陀螺换板时突变，直接跟随会超调；传统分段决策参数多</td><td>TinyMPC 在加速度约束下求解平滑参考轨迹，输出位置+速度+加速度前馈，不做力矩闭环</td><td>依赖云台最大加速度建模与固定开火延迟；不是闭环反馈控制</td><td>README 第 4 章；实测求解 &lt; 1 ms</td></tr>
+      <tr><td>yaw/pitch 独立求解</td><td>两轴惯量/响应差异大，联合求解增加维度与调参复杂度</td><td>两个 2 维状态、1 维输入的独立 TinyMPC</td><td>忽略两轴耦合与机械耦合；通过不同 Q/R/加速度上限分别调</td><td><code>planner.cpp</code>；yaw <code>R=100</code>、pitch <code>R=1</code></td></tr>
+      <tr><td>使用 <code>solution-&gt;x/u</code></td><td>ADMM 中间变量 <code>work-&gt;x/u</code> 未投影，可能超加速度约束约 1.2 倍</td><td>统一取 <code>solution-&gt;x/u</code></td><td>无额外代价；需要了解 TinyMPC 数据结构</td><td>代码注释与配置 <code>mpc_max_iter: 50</code></td></tr>
+      <tr><td>小陀螺瞄准中心</td><td>追最近板会让云台随板切换左右大幅摆动</td><td><code>|w| &gt; spin_center_speed</code> 且 4 板时瞄准旋转中心，装甲扫过瞄准线才开火</td><td>依赖 <code>w</code> 估计与 <code>spin_fire_thresh</code>；低于阈值退回追板</td><td>配置 <code>spin_center_speed: 3.0</code>、<code>spin_fire_thresh: 0.06</code></td></tr>
+      <tr><td>MC02 串口协议 + flock + dump</td><td>USB VCP 易被重复实例抢占；调试需要原始字节</td><td>自定义 0x5A 帧、CRC8/CRC16；<code>flock</code> 独占；可选 <code>rx.bin/tx.bin</code> 转储</td><td>上行无模式字段 → 收到数据即 AUTO_AIM；需要适配原有 CBoard 工具</td><td><code>io/gimbal/mc02_protocol.hpp</code>、<code>gimbal.cpp</code>、<code>scripts/mc02_parse.py</code></td></tr>
+      <tr><td>简化弹道（无空气阻力）</td><td>空气阻力模型需迭代且参数难测；弹速由下位机上报但会波动</td><td>抛物线解析解（一元二次方程），<code>pitch_offset</code> 实弹补偿</td><td>远距离/弹速变化时误差变大；不适用于吊射等特殊场景</td><td><code>tools/trajectory.cpp</code>；实弹调 offset</td></tr>
+      <tr><td>暗光放宽分类</td><td>低照度下 YOLO 编号/大小置信度低，按分类过滤会大量丢帧</td><td><code>relax_type_check: true</code> + <code>relax_force_infantry: true</code>，由几何/颜色/Tracker 确认兜底</td><td>失去编号/大小先验（统一按 small/three）；可能混淆大/小装甲</td><td><code>yolov5.cpp</code>；配置注释；补光/标定后可尝试关闭</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="design-safety">10.7 异常处理与安全设计</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>异常 / 场景</th><th>检测点</th><th>处理策略</th><th>对外表现</th></tr></thead>
+    <tbody>
+      <tr><td>无目标 / 目标未确认</td><td>Tracker 返回空或 <code>plan.control=false</code></td><td>规划线程下发 <code>mode=0</code>；主循环在非 AUTO_AIM 也发 <code>mode=0</code></td><td>云台不受自瞄控制</td></tr>
+      <tr><td>弹道无解（<code>unsolvable</code>）</td><td><code>Planner::get_trajectory</code> / <code>aim</code></td><td>捕获异常，日志 <code>Unsolvable target</code>，返回 <code>{false}</code></td><td>停止控制，等待下一帧</td></tr>
+      <tr><td>UVL 初始化质量差</td><td><code>solve_uvl</code> 四点误差 &gt; 8 px</td><td>跳过该帧，不建立 Target</td><td>保持 detecting/lost</td></tr>
+      <tr><td>观测离群（距离/高度异常）</td><td><code>Tracker::set_target/update_target</code></td><td>非有限、<code>dist &lt; 0.3</code> 或 <code>&gt; 15 m</code>、<code>|z| &gt; 3 m</code> 丢弃</td><td>不污染 EKF</td></tr>
+      <tr><td>EKF 发散</td><td><code>Target::diverged()</code>、NIS 窗口失败 ≥40%</td><td>置 <code>lost</code>，下帧重新初始化</td><td>短暂重新 detecting</td></tr>
+      <tr><td>帧间隔过大</td><td><code>dt &gt; 0.25 s</code></td><td>置 <code>lost</code>，防止旧状态外推</td><td>重新确认目标</td></tr>
+      <tr><td>串口读错误 / 超时</td><td><code>Gimbal::read_thread</code></td><td>连续错误 20 次或 5 ms×1000 次超时后 <code>reconnect()</code>（最多重试 10 次，间隔退避）；日志限速</td><td>日志提示重连；期间无 q/状态</td></tr>
+      <tr><td>串口被其他进程占用</td><td><code>acquire_port_lock()</code></td><td><code>flock</code> 非阻塞失败 → 关闭串口并 <code>exit(1)</code></td><td>直接提示“已被另一个进程占用”</td></tr>
+      <tr><td>弹速异常</td><td><code>Planner::plan</code></td><td><code>&lt;10</code> 或 <code>&gt;25</code> m/s 时兜底 22 m/s</td><td>继续工作但精度下降</td></tr>
+      <tr><td>程序退出</td><td><code>standard_mpc</code> 主循环结束</td><td><code>quit=true</code>，join 规划线程，补发 <code>control=false</code> 帧</td><td>停止控制</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout danger">
+    <span class="t">关键安全设计提示：MC02 没有上线模式字段</span>
+    <code>mc02→pc</code> 帧不含云台模式；<code>Gimbal::read_thread</code> 一旦收到有效帧就把 <code>mode_</code> 置为 <code>AUTO_AIM</code>。也就是说<strong>不能依赖下位机“模式开关”作为安全隔离</strong>。空载/装调时必须物理隔离（车架空、拆弹丸、发射断电），并用 <code>fire_thresh: 0</code> + <code>spin_fire_thresh: 0</code> 同时禁用普通与中心瞄准开火。
+  </div>
+
+  <h3 id="design-perf">10.8 性能与延迟预算</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>环节 / 指标</th><th>预算 / 典型值</th><th>来源 / 备注</th></tr></thead>
+    <tbody>
+      <tr><td>相机分辨率与帧率</td><td>1280×1024@92 fps（理论约 0.96 Gbps，实测约 86 fps）</td><td><code>configs/irayple*.yaml</code> 注释；曝光 ≤10.8 ms</td></tr>
+      <tr><td>检测耗时</td><td>传统 1–3 ms；神经网络 5–20 ms（视模型/设备）</td><td>PDF 6.4.2 延迟表；本仓库 OpenVINO 推理请求复用</td></tr>
+      <tr><td>PnP / UVL 更新</td><td>PnP 约 1 ms 量级；UVL 为矩阵运算 + 数值雅可比</td><td>PDF 6.3.1.2；<code>Solver</code>/<code>Target</code></td></tr>
+      <tr><td>MPC 求解</td><td>&lt; 1 ms（README）；双轴各 100 步、ADMM 50 次</td><td>README 4.4；<code>planner.cpp</code></td></tr>
+      <tr><td>规划/发送周期</td><td>10 ms（约 100 Hz）</td><td><code>plan_thread</code> 循环休眠</td></tr>
+      <tr><td>MC02 帧与传输</td><td>上行 46 B / 下行 32 B；串口 921600 可选</td><td><code>mc02_protocol.hpp</code>；<code>irayple_mpc.yaml</code></td></tr>
+      <tr><td>队列容量</td><td>目标队列 1（覆盖）；四元数队列 1000</td><td><code>standard_mpc.cpp</code>、<code>gimbal.hpp</code></td></tr>
+      <tr><td>延迟链</td><td>电机 ~100 ms、弹链空程 ~100 ms、子弹飞行 300–700 ms</td><td>PDF 6.4.2；通过提前量/延迟参数补偿，详见第 8 章</td></tr>
+    </tbody>
+  </table></div>
+  <div class="grid c2">
+    <div class="card">
+      <h4>⚡ 性能优化点（已实现）</h4>
+      <ul class="small">
+        <li>目标队列容量 1：只保留最新目标，防止处理慢时延迟累积；</li>
+        <li>YOLO 复用 <code>infer_request_</code> 与输入缓冲，避免每帧重新分配；</li>
+        <li>ROI 可减少检测面积（<code>use_roi</code>）；</li>
+        <li>UVL 用数值雅可比替代每帧全量 PnP；</li>
+        <li>MC02 读线程一次 drain 可用字节，降低系统调用与延迟。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>⚠️ 性能注意点</h4>
+      <ul class="small">
+        <li>相机帧率与曝光互相制约（92 fps 下曝光 ≤10.8 ms）；</li>
+        <li>OpenVINO CPU 推理是主要耗时，必要时降低分辨率/换模型/启用 GPU；</li>
+        <li>调试窗口 <code>imshow</code> 与日志打印会抢 CPU，实车用 <code>standard_mpc</code> 无窗口版；</li>
+        <li>调试程序不要长时间刷屏日志（尤其 <code>SP_DETECTOR_DEBUG</code>）。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 id="design-test">10.9 测试与验收设计</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>层级</th><th>对象 / 命令</th><th>验证内容</th><th>通过标准</th></tr></thead>
+    <tbody>
+      <tr><td>单元 / 编译</td><td><code>cmake --build build</code>、<code>ctest --test-dir build</code>（含 <code>irayple_test</code> mock SDK 测试）</td><td>依赖、编译、基础驱动符号与逻辑</td><td>构建成功、CTest 通过</td></tr>
+      <tr><td>离线数据</td><td><code>camera_detect_test --image=...</code>、<code>detector_video_test</code>、<code>auto_aim_test</code>、<code>planner_test_offline</code></td><td>检测/跟踪/规划可复现</td><td>结果与日志一致、无崩溃</td></tr>
+      <tr><td>仿真闭环</td><td><code>standard_sim configs/sim.yaml</code>、<code>scripts/sim_test.sh all 30</code></td><td>六类工况命中率、状态机稳定性、MPC 跟随</td><td>基线不退化；详见 <code>docs/uvl_observation.md</code></td></tr>
+      <tr><td>台架</td><td><code>camera_test</code>、<code>camera_detect_test</code>、<code>gimbal_mc02_comm_test</code></td><td>相机帧率/曝光、检测稳定、MC02 帧率/CRC/字段</td><td>无 CRC/解码错误；弹速/四元数合理；单实例</td></tr>
+      <tr><td>几何标定</td><td><code>calibrate_camera</code>、<code>calibrate_handeye</code>/<code>robotworld</code>、重投影窗口</td><td>内参、外参、IMU 安装方向</td><td>内参重投影 &lt; 0.5 px；偏角合理；<code>t</code> 厘米级；已知距离误差几厘米</td></tr>
+      <tr><td>观测链路</td><td><code>observation: uvl</code>、<code>auto_aim_debug_mpc</code></td><td>UVL 初始化、Tracker 状态、重投影贴合</td><td>UVL 四点误差 &lt; 8 px；能进入 <code>tracking</code>；绿框贴合</td></tr>
+      <tr><td>实车闭环</td><td><code>auto_aim_debug_mpc</code>（<code>fire_thresh/spin_fire_thresh=0</code>）</td><td>云台跟随、MPC 轨迹、日志/曲线</td><td>云台平滑无明显抖振；<code>plan</code> 与 <code>gimbal</code> 趋势一致</td></tr>
+      <tr><td>实弹</td><td>固定靶 → 移动靶 → 小陀螺</td><td>弹着点、命中率、发弹数、击杀时间</td><td>通过第 9 章 Checklist；参数与标定结果存档</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small muted">回归策略：算法/配置改动后至少跑 ① 编译 + CTest；② 一组代表性录制数据离线回放；③ 仿真六工况；④ 实车安全闭环。标定产物（内参/外参/偏角/日志）与配置版本一并归档，便于对比退化。</p>
+
+  <h3 id="design-risk">10.10 风险清单与后续演进</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>风险</th><th>影响</th><th>缓解措施</th><th>后续改进方向</th></tr></thead>
+    <tbody>
+      <tr><td>占位标定参数被误用于实弹</td><td>严重打偏/环控异常</td><td>配置顶部注释、第 9 章 Checklist、标定验收门槛</td><td>启动时校验重投影误差/标定版本号，未标定拒绝进入 AUTO_AIM 控制</td></tr>
+      <tr><td>CBoard 采集工具与 MC02 车不匹配（历史）</td><td>旧 <code>capture</code>/<code>handeye_test</code> 不能直接用于 MC02 车</td><td>已新增 <code>capture_irayple</code> / <code>calibrate_irayple</code> / <code>calib_test_irayple</code>（四元数来自 <code>io::Gimbal</code>）与 <code>configs/calibration_irayple.yaml</code></td><td>后续可把旧 CBoard 工具统一改为可配置四元数源；保持 README/指南同步</td></tr>
+      <tr><td>暗光/光晕导致检测与编号不稳</td><td>漏检、误分类、追踪抖动</td><td><code>relax_type_check</code>、颜色掩码、置信度/阈值现场调参、Tracker 时间确认</td><td>补光/镜头/曝光优化；恢复编号分类；扩充数据训练/微调模型</td></tr>
+      <tr><td>配置键无 schema 校验</td><td>拼错键静默走默认值</td><td>以示例 yaml 为真源；启动日志核对</td><td>引入配置 schema 校验与默认值日志</td></tr>
+      <tr><td>空气阻力与弹速波动</td><td>远距离 pitch 偏差</td><td>实弹 <code>pitch_offset</code> 补偿；读取 MC02 实际弹速</td><td>引入带阻力迭代弹道模型与弹速滤波</td></tr>
+      <tr><td>自身移动时自瞄失效</td><td>边跑边打不准（README 已指出）</td><td>当前限制/操作约束</td><td>引入轮式里程计/底盘速度，补偿自身运动</td></tr>
+      <tr><td>单相机遮挡与帧率抖动</td><td>短暂丢目标、外推误差</td><td>状态机 <code>temp_lost</code>、NIS/发散保护、<code>dt</code> 限制</td><td>多相机/全向感知融合（已有 <code>omniperception</code> 接口）</td></tr>
+      <tr><td>MC02 无模式字段</td><td>收到帧即进入自瞄控制，安全隔离弱</td><td>物理隔离 + 双 fire 阈值置 0；文档强调</td><td>协议扩展模式/使能字段，或上位机加显式使能开关</td></tr>
+      <tr><td>MPC/开火依赖固定延迟</td><td>延迟抖动时命中下降</td><td>仿真/实弹慢动作标定；<code>fire_col</code> 与 delay 参数</td><td>在线估计延迟/自适应预测；显式五次多项式备选方案（README 提过）</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout">
+    <span class="t">演进路线（结合 README）</span>
+    ① 将轨迹规划器推广到英雄/哨兵/无人机等兵种；② 引入里程计实现“边跑边打”；③ 完善自动标定与配置校验工具；④ 继续优化 UVL/CA 参数与反小陀螺策略；⑤ 在仿真与录制数据上建立回归基准，降低实车调参风险。
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="appendix">
+  <h2><span class="num">11</span>附录与速查</h2>
+
+  <h3>A. 命令速查</h3>
+  <pre><code># 构建
+cmake -B build &amp;&amp; cmake --build build -j$(nproc)
+
+# 相机 / 检测
+./build/camera_test --config-path=configs/irayple.yaml --display
+./build/camera_detect_test configs/irayple_armor.yaml
+./build/camera_detect_test configs/irayple_armor.yaml -t=true
+
+# MC02 串口（只收不发）
+ls -l /dev/serial/by-id/
+./build/gimbal_mc02_comm_test --config=configs/irayple_mpc.yaml --duration=5
+
+# 标定（iRAYPLE + MC02 专用；完整说明见 3.4 节 / auto_aim_cmd.md 3.5 节）
+./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_calib --no-gimbal=true
+./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_calib --mode=intrinsics
+./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_handeye
+./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_handeye --mode=handeye
+./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=board
+./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=grid
+# 离线检查两份配置是否存在占位值/矩阵非法/参数冲突（不连接相机）
+python3 scripts/check_calibration.py configs/calibration_irayple.yaml configs/irayple_mpc.yaml
+# 旧通用工具（hikrobot/CBoard 链路仍可用）
+./build/calibrate_camera assets/img_with_q -c configs/calibration.yaml
+./build/calibrate_handeye assets/img_with_q -c configs/calibration.yaml
+
+# 自瞄（调试版 / 实车版）
+SP_MON_CSV=/tmp/mpc.csv MC02_DUMP_DIR=/tmp/mc02_run \
+  ./build/auto_aim_debug_mpc configs/irayple_mpc.yaml
+setsid -f ./build/standard_mpc configs/irayple_mpc.yaml \
+  &gt; /tmp/irayple_mpc.log 2&gt;&amp;1 &lt; /dev/null
+
+# 关闭（不要 kill -9）
+pkill -INT -f 'build/auto_aim_debug_mpc'
+pkill -INT -f 'build/standard_mpc'
+
+# 解析 MC02 原始数据
+python3 scripts/mc02_parse.py /tmp/mc02_run/rx.bin --csv /tmp/mc02_run/rx.csv
+python3 scripts/mc02_parse.py /tmp/mc02_run/tx.bin --tx --csv /tmp/mc02_run/tx.csv
+
+# 仿真
+./build/standard_sim configs/sim.yaml
+./scripts/sim_up.sh</code></pre>
+
+  <h3>B. 配置骨架（<code>configs/irayple_mpc.yaml</code> 关键项）</h3>
+  <pre><code>enemy_color: "blue"              # 红方 red / 蓝方 blue
+yolo_name: yolov5
+device: CPU                      # 无 OpenVINO GPU 插件时必须 CPU
+min_confidence: 0.35
+score_threshold: 0.35
+use_traditional: true
+threshold: 150
+lightbar_color_mask: true
+lightbar_color_diff: 40
+relax_type_check: true           # 标定/补光稳定后可尝试 false
+relax_force_infantry: true
+pixel_color_check: true
+
+camera_name: "irayple"
+serial: "DG00851DAK00052"
+exposure_ms: 10.0
+gain: 3.0
+frame_rate: 92.0
+
+min_detect_count: 3
+max_detect_miss_count: 2
+max_temp_lost_count: 25
+outpost_max_temp_lost_count: 75
+ekf_ca: false
+ekf_acc_var: 1
+ekf_omega_acc_var: 0.5
+ekf_jerk_var: 20
+ekf_radius_var: 0.04
+
+observation: pnp                 # 标定完成并验收后改 uvl
+uvl:
+  sigma_px_by_length: 0.1
+  sigma_length_by_length: 0.3
+  sigma_angle: 0.2
+  match_w_center: 5.0
+  match_w_angle: 10.0
+  match_w_side_length: 1.0
+  match_gate: 300.0
+  match_gate_not_init: 1000.0
+
+# 标定结果（当前是占位值，必须替换！）
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+camera_matrix: [1540.0, 0, 640.0, 0, 1540.0, 512.0, 0, 0, 1]
+distort_coeffs: [0, 0, 0, 0, 0]
+R_camera2gimbal: [0, 0, 1, -1, 0, 0, 0, -1, 0]
+t_camera2gimbal: [0, 0, 0]
+
+yaw_offset: 0                    # 度，实弹调
+pitch_offset: 0                  # 度，实弹调
+decision_speed: 7
+high_speed_delay_time: 0.0
+low_speed_delay_time: 0.0
+fire_thresh: 0.0035              # 与 spin_fire_thresh 都设 0 可禁止开火
+spin_center_speed: 3.0
+spin_fire_thresh: 0.06
+mpc_max_iter: 50
+max_yaw_acc: 20
+Q_yaw: [9.0e+6, 0]
+R_yaw: [100]
+max_pitch_acc: 100
+Q_pitch: [9.0e+6, 0]
+R_pitch: [1]
+
+com_port: "/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_315736783233-if00"
+baudrate: 921600</code></pre>
+
+  <h3>C. 公式速查</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>用途</th><th>公式</th><th>代码位置</th></tr></thead>
+    <tbody>
+      <tr><td>针孔投影</td><td><code>u = fx·X/Z + cx, v = fy·Y/Z + cy</code></td><td>OpenCV / <code>Solver</code></td></tr>
+      <tr><td>相机 → 云台</td><td><code>p_g = R_c2g · p_c + t_c2g</code></td><td><code>Solver::solve / solve_uvl</code></td></tr>
+      <tr><td>云台 → 世界</td><td><code>R_g2w = R_g2iᵀ · R(q) · R_g2i</code>；<code>p_w = R_g2w · p_g</code></td><td><code>Solver::set_R_gimbal2world</code></td></tr>
+      <tr><td>UVL 初始距离</td><td><code>d0 = fy · L / l_px</code>（L=56mm 灯条）</td><td><code>Solver::solve_uvl</code></td></tr>
+      <tr><td>弹道</td><td><code>h = d·tanθ − g d²/(2v0²cos²θ)</code>，取较小飞行时间解</td><td><code>tools/trajectory.cpp</code></td></tr>
+      <tr><td>提前量</td><td><code>yaw_shoot(t) = yaw_target(t + t_fly)</code></td><td>README 第 4 章 / <code>Planner</code></td></tr>
+      <tr><td>EKF 预测</td><td><code>x = Fx, P = FPFᵀ + Q</code></td><td><code>Target::predict</code></td></tr>
+      <tr><td>EKF 更新</td><td><code>K = PHᵀ(HPHᵀ+R)⁻¹; x += K(z−h(x)); P=(I−KH)P</code></td><td><code>ExtendedKalmanFilter::update</code></td></tr>
+      <tr><td>MPC 离散模型</td><td><code>A=[1 DT;0 1], B=[0;DT]</code>，<code>x=[θ,ω], u=α</code></td><td><code>Planner::setup_yaw_solver</code></td></tr>
+      <tr><td>开火判据</td><td><code>hypot(Δyaw, Δpitch) &lt; fire_thresh</code>（fire_col = HALF+2）</td><td><code>Planner::plan</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>D. 文件索引（按排查问题找文件）</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>我想改…</th><th>去哪个文件</th></tr></thead>
+    <tbody>
+      <tr><td>相机参数 / 帧率 / 曝光 / 增益</td><td><code>configs/irayple_mpc.yaml</code>、<code>io/irayple/irayple.cpp</code></td></tr>
+      <tr><td>MC02 协议字段 / 收发</td><td><code>io/gimbal/mc02_protocol.hpp</code>、<code>io/gimbal/gimbal.cpp</code></td></tr>
+      <tr><td>传统灯条检测阈值/几何</td><td><code>tasks/auto_aim/detector.cpp</code>、<code>configs/irayple_mpc.yaml</code></td></tr>
+      <tr><td>YOLO 前后处理/模型</td><td><code>tasks/auto_aim/yolos/yolov5.cpp</code>、<code>yolo.cpp</code></td></tr>
+      <tr><td>PnP / UVL / 重投影</td><td><code>tasks/auto_aim/solver.cpp</code>、<code>uvl.cpp</code></td></tr>
+      <tr><td>EKF 状态 / 观测 / 限幅</td><td><code>tasks/auto_aim/target.cpp</code>、<code>tools/extended_kalman_filter.hpp</code></td></tr>
+      <tr><td>状态机 / 丢目标逻辑</td><td><code>tasks/auto_aim/tracker.cpp</code></td></tr>
+      <tr><td>MPC / 轨迹 / 开火 / 小陀螺</td><td><code>tasks/auto_aim/planner/planner.cpp</code></td></tr>
+      <tr><td>弹道模型</td><td><code>tools/trajectory.cpp</code></td></tr>
+      <tr><td>主程序流程</td><td><code>src/standard_mpc.cpp</code>、<code>src/auto_aim_debug_mpc.cpp</code></td></tr>
+      <tr><td>标定程序</td><td><code>calibration/capture_irayple.cpp</code>、<code>calibrate_irayple.cpp</code>、<code>capture.cpp</code>、<code>calibrate_camera.cpp</code>、<code>calibrate_handeye.cpp</code>、<code>calibrate_robotworld_handeye.cpp</code>；测试 <code>tests/calib_test_irayple.cpp</code>、<code>handeye_test.cpp</code></td></tr>
+      <tr><td>调试工具/日志/曲线</td><td><code>tools/plotter.cpp</code>、<code>tools/recorder.cpp</code>、<code>tools/logger.hpp</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>E. 给新手的 4 周学习路线</h3>
+  <div class="grid c2">
+    <div class="card">
+      <h4>第 1 周：能跑起来、看懂数据</h4>
+      <ul class="small">
+        <li>Ubuntu 常用命令、Git、CMake 编译；</li>
+        <li>读 PDF 第 2、3、4 章 + 5.0；</li>
+        <li>跑通 <code>camera_test</code>、<code>camera_detect_test</code>、<code>gimbal_mc02_comm_test</code>；</li>
+        <li>认识 <code>Armor</code>、<code>Target</code>、<code>Plan</code> 结构。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>第 2 周：几何与标定</h4>
+      <ul class="small">
+        <li>读 PDF 5.6 + 6.3；</li>
+        <li>手推针孔模型、PnP、重投影；</li>
+        <li>亲手标内参和外参，跑 <code>reprojection</code> 验收；</li>
+        <li>用 OpenCV 自己写一遍 <code>solvePnP</code> 小 demo。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>第 3 周：检测、跟踪与弹道</h4>
+      <ul class="small">
+        <li>读 PDF 6.1、6.4、6.5；</li>
+        <li>看懂 <code>detector.cpp</code> 和 <code>uvl.cpp</code>；</li>
+        <li>手写一个 6 维匀速 EKF 的 toy demo；</li>
+        <li>用 <code>tools::Trajectory</code> 算不同距离的 pitch 与 fly_time。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>第 4 周：MPC 与实车调参</h4>
+      <ul class="small">
+        <li>读 README 第 4 章 + 本指南第 7 章；</li>
+        <li>跑 <code>planner_test_offline</code> / 仿真；</li>
+        <li>用 PlotJuggler 对比 plan/gimbal 曲线；</li>
+        <li>空载闭环 → 固定靶 → 实弹调 offset。</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>F. 常见坑 Top 15</h3>
+  <ol class="small">
+    <li>把占位内参/外参直接用于实弹（当前 <code>irayple_mpc.yaml</code> 就是占位！）；</li>
+    <li>把 <code>standard3.yaml</code> 的 hikrobot 标定结果抄到 irayple 上；</li>
+    <li>用 CBoard 采的四元数标外参，却用 MC02 跑自瞄；</li>
+    <li>标定后动了镜头/相机支架；</li>
+    <li>标定图分辨率与运行分辨率不一致；</li>
+    <li>标定板与 <code>configs/calibration_irayple.yaml</code> 不一致（<code>capture_irayple</code> 从 yaml 读尺寸）；</li>
+    <li>单位混用（mm/m、度/弧度）；</li>
+    <li><code>enemy_color</code> 配反；</li>
+    <li>同时跑两个程序抢相机/串口；用 <code>kill -9</code> 导致相机残留取流；</li>
+    <li>标定后忘了把 <code>observation</code> 从 <code>pnp</code> 切到 <code>uvl</code>（或反过来，UVL 不稳时不会回退排查）；</li>
+    <li>以为识别到就会下发控制，不知道 <code>lost/detecting</code> 不输出；</li>
+    <li>照抄别人的 <code>yaw_offset/pitch_offset</code>；</li>
+    <li>把延迟参数和子弹飞行时间重复叠加；</li>
+    <li>用 <code>work-&gt;x/u</code> 而不是 <code>solution-&gt;x/u</code> 作为 MPC 输出；</li>
+    <li>无 OpenVINO GPU 插件却配 <code>device: GPU</code> 导致崩溃。</li>
+  </ol>
+
+  <h3>G. 延伸阅读（仓库内）</h3>
+  <ul>
+    <li><code>readme.md</code>：项目介绍、环境依赖、<strong>第 4 章“轨迹视角下的自瞄理论”</strong>；</li>
+    <li><code>auto_aim_cmd.md</code>：这台 irayple + MC02 车的启停、串口测试、数据抓取命令；</li>
+    <li><code>docs/uvl_observation.md</code>：UVL 观测链、13 维状态、仿真调参结论；</li>
+    <li><code>docs/sim_integration.md</code>：rm_aim_sim 仿真接入；</li>
+    <li><code>configs/standard3.yaml</code>：参考标定输出格式（hikrobot 车，不要抄数值）。</li>
+  </ul>
+
+  <h3>H. 文档版本记录</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>版本</th><th>日期</th><th>变更内容</th></tr></thead>
+    <tbody>
+      <tr><td>v1.0</td><td>2026-12-22</td><td>初版：PDF 精读、仓库代码地图、从零部署、内外参标定、参数调试、从 0 实现自瞄/MPC、时间同步、实车 Checklist、附录</td></tr>
+      <tr><td>v1.1</td><td>2026-12-22</td><td>新增第 10 章《系统设计规格》（设计目标、架构契约、数据结构、时序、并发、ADR、异常安全、性能预算、测试验收、风险演进）；增加文档信息表、章节翻页导航、明暗主题、目录搜索、移动端目录、阅读进度条与打印导出</td></tr>
+      <tr><td>v1.2</td><td>2026-12-22</td><td>新增 iRAYPLE + MC02 专用标定工具链：<code>capture_irayple</code>（采图+MC02四元数）、<code>calibrate_irayple</code>（intrinsics/handeye/robotworld）、<code>calib_test_irayple</code>（board/grid 测试）与 <code>configs/calibration_irayple.yaml</code>；同步更新部署流程、命令速查与工具说明</td></tr>
+      <tr><td>v1.3</td><td>2026-12-22</td><td>标定精度验证与修复：离线标定 PnP 由 IPPE 改为 ITERATIVE + LM（消除平面位姿系统偏差）；新增 <code>scripts/check_calibration.py</code> 离线检查标定参数；同步更新指南与命令文档</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+</main>
+</div>
+
+<button id="tocToggle" class="toc-toggle" type="button" aria-controls="toc" aria-expanded="false">☰ 目录</button>
+<div id="tocBackdrop"></div>
+<button id="toTop" title="回到顶部" aria-label="回到顶部">↑</button>
+<footer>
+  基于 sp_vision_25 仓库与《了解CV和RoboMaster视觉组》整理 · 仅作学习/部署参考，参数请以实车标定与测试为准<br>
+  小提示：按 <span class="kbd">Ctrl</span> + <span class="kbd">P</span> 或点击右上角“打印 / 导出 PDF”可保存离线版本
+</footer>
+
+<script>
+(function(){
+  // 0) 明暗主题切换 + 打印
+  var root = document.documentElement;
+  var themeBtn = document.getElementById('themeToggle');
+  var printBtn = document.getElementById('printBtn');
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem('sp25_theme'); } catch(e) {}
+  if (savedTheme === 'dark' || savedTheme === 'light') root.dataset.theme = savedTheme;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function isDark(){
+    if (root.dataset.theme) return root.dataset.theme === 'dark';
+    return !!(mq && mq.matches);
+  }
+  function syncThemeBtn(){
+    if (!themeBtn) return;
+    themeBtn.textContent = isDark() ? '☀️ 浅色模式' : '🌙 深色模式';
+    themeBtn.setAttribute('aria-label', isDark() ? '切换到浅色模式' : '切换到深色模式');
+  }
+  if (themeBtn) {
+    themeBtn.addEventListener('click', function(){
+      root.dataset.theme = isDark() ? 'light' : 'dark';
+      try { localStorage.setItem('sp25_theme', root.dataset.theme); } catch(e) {}
+      syncThemeBtn();
+    });
+  }
+  if (mq && mq.addEventListener) mq.addEventListener('change', syncThemeBtn);
+  syncThemeBtn();
+  if (printBtn) printBtn.addEventListener('click', function(){ window.print(); });
+
+  // 1) 代码块复制按钮
+  document.querySelectorAll('pre').forEach(function(pre){
+    var btn = document.createElement('button');
+    btn.className = 'copy-btn';
+    btn.type = 'button';
+    btn.textContent = '复制';
+    btn.addEventListener('click', function(){
+      var code = pre.querySelector('code');
+      var text = code ? code.innerText : pre.innerText;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function(){
+          btn.textContent = '已复制';
+          setTimeout(function(){ btn.textContent = '复制'; }, 1200);
+        }).catch(function(){ btn.textContent = '失败'; setTimeout(function(){ btn.textContent = '复制'; }, 1200); });
+      } else {
+        var ta = document.createElement('textarea');
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); btn.textContent = '已复制'; } catch(e) { btn.textContent = '失败'; }
+        document.body.removeChild(ta);
+        setTimeout(function(){ btn.textContent = '复制'; }, 1200);
+      }
+    });
+    pre.appendChild(btn);
+  });
+
+  // 2) 给所有二/三级标题加锚点
+  var hi = 0;
+  document.querySelectorAll('main h2, main h3').forEach(function(h){
+    if (!h.id) h.id = 'sec-' + (++hi);
+    var a = document.createElement('a');
+    a.className = 'anchor';
+    a.href = '#' + h.id;
+    a.textContent = '#';
+    a.setAttribute('aria-label', '本节链接');
+    h.appendChild(a);
+  });
+
+  // 2.1) 自动生成“上一章 / 下一章”翻页
+  var secs = Array.prototype.slice.call(document.querySelectorAll('main > section[id]'));
+  function secLabel(sec){
+    var h = sec.querySelector('h2');
+    if (!h) return sec.id;
+    var clone = h.cloneNode(true);
+    clone.querySelectorAll('.num, .anchor').forEach(function(e){ e.remove(); });
+    return clone.textContent.trim();
+  }
+  secs.forEach(function(sec, idx){
+    var pager = document.createElement('div');
+    pager.className = 'pager';
+    if (idx > 0) {
+      var prev = secs[idx - 1];
+      var prevA = document.createElement('a');
+      prevA.href = '#' + prev.id;
+      prevA.innerHTML = '<small>← 上一章</small><span></span>';
+      prevA.querySelector('span').textContent = secLabel(prev);
+      pager.appendChild(prevA);
+    }
+    if (idx < secs.length - 1) {
+      var next = secs[idx + 1];
+      var nextA = document.createElement('a');
+      nextA.href = '#' + next.id;
+      nextA.className = 'next';
+      nextA.innerHTML = '<small>下一章 →</small><span></span>';
+      nextA.querySelector('span').textContent = secLabel(next);
+      pager.appendChild(nextA);
+    }
+    sec.appendChild(pager);
+  });
+
+  // 3) 目录高亮（scrollspy）
+  var links = Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+  var map = {};
+  links.forEach(function(a){
+    var href = a.getAttribute('href');
+    if (href && href.charAt(0) === '#') map[href.slice(1)] = a;
+  });
+  if ('IntersectionObserver' in window) {
+    var obs = new IntersectionObserver(function(entries){
+      entries.forEach(function(entry){
+        if (!entry.isIntersecting) return;
+        links.forEach(function(l){ l.classList.remove('active'); });
+        var a = map[entry.target.id];
+        if (a) a.classList.add('active');
+      });
+    }, { rootMargin: '-12% 0px -78% 0px', threshold: 0 });
+    document.querySelectorAll('main section[id]').forEach(function(s){ obs.observe(s); });
+  }
+
+  // 4) 移动端目录开合
+  var tocToggle = document.getElementById('tocToggle');
+  var tocClose = document.getElementById('tocClose');
+  var tocBackdrop = document.getElementById('tocBackdrop');
+  function closeToc(){
+    document.body.classList.remove('toc-open');
+    if (tocToggle) tocToggle.setAttribute('aria-expanded', 'false');
+  }
+  if (tocToggle) {
+    tocToggle.addEventListener('click', function(){
+      var open = document.body.classList.toggle('toc-open');
+      tocToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
+  if (tocBackdrop) tocBackdrop.addEventListener('click', closeToc);
+  if (tocClose) tocClose.addEventListener('click', closeToc);
+  document.querySelectorAll('#toc a').forEach(function(a){ a.addEventListener('click', closeToc); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeToc(); });
+
+  // 5) 目录搜索过滤
+  var search = document.getElementById('tocSearch');
+  var empty = document.getElementById('tocEmpty');
+  if (search) {
+    search.addEventListener('input', function(){
+      var q = search.value.trim().toLowerCase();
+      var shown = 0;
+      document.querySelectorAll('#toc a').forEach(function(a){
+        var ok = !q || a.textContent.toLowerCase().indexOf(q) !== -1;
+        a.classList.toggle('hidden', !ok);
+        if (ok) shown++;
+      });
+      if (empty) empty.style.display = (q && shown === 0) ? 'block' : 'none';
+    });
+  }
+
+  // 6) 阅读进度 + 回到顶部
+  var topBtn = document.getElementById('toTop');
+  var rp = document.querySelector('#readProgress i');
+  function onScroll(){
+    if (topBtn) topBtn.style.display = window.scrollY > 600 ? 'block' : 'none';
+    if (rp) {
+      var max = document.documentElement.scrollHeight - window.innerHeight;
+      var pct = max > 0 ? Math.min(100, Math.max(0, window.scrollY / max * 100)) : 0;
+      rp.style.width = pct + '%';
+    }
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll);
+  onScroll();
+  if (topBtn) topBtn.addEventListener('click', function(){
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  // 7) Checklist 持久化与进度
+  var KEY = 'sp25_autoaim_checklist_v1';
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch(e) { saved = {}; }
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('.check input[type=checkbox]'));
+  function refresh(){
+    var n = 0;
+    boxes.forEach(function(b){
+      var lab = b.closest('.check');
+      if (lab) lab.classList.toggle('done', b.checked);
+      if (b.checked) n++;
+    });
+    var p = document.getElementById('chkProgress');
+    var c = document.getElementById('chkCount');
+    if (p) p.style.width = boxes.length ? Math.round(n / boxes.length * 100) + '%' : '0';
+    if (c) c.textContent = n + ' / ' + boxes.length;
+  }
+  boxes.forEach(function(b){
+    var k = b.dataset.key;
+    if (saved[k]) b.checked = true;
+    b.addEventListener('change', function(){
+      saved[k] = b.checked;
+      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch(e) {}
+      refresh();
+    });
+  });
+  refresh();
+})();
+</script>
+
+</body>
+</html>

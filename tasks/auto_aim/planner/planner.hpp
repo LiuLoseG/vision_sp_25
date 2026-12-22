@@ -50,6 +50,9 @@ private:
   // 切换左右快速摆动。spin_center_speed_ <= 0 时关闭该策略。
   double spin_center_speed_ = 0.0;
   double spin_fire_thresh_ = 0.045;
+  // 中心瞄准模式状态（滞回）：进入后要等到 |w| 跌回 0.75 倍阈值才退出，
+  // 避免 w 在阈值附近抖动时云台在“逐板跟踪/中心瞄准”间反复切换。
+  bool center_mode_active_ = false;
 
   TinySolver * yaw_solver_;
   TinySolver * pitch_solver_;

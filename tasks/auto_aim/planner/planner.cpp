@@ -51,9 +51,18 @@ Plan Planner::plan(Target target, double bullet_speed)
   // 2. Get trajectory
   // 高速自转时瞄准旋转中心（不再追逐切换的装甲板），只在装甲板经过
   // 瞄准线时开火；低速/静止目标仍跟随最近装甲板。
-  const bool center_mode =
-    spin_center_speed_ > 0 && target.armor_num() == 4 &&
-    std::abs(target.ekf_x()[7]) > spin_center_speed_;
+  // 用滞回避免 |w| 在阈值附近抖动时模式反复切换：进入阈值 spin_center_speed_，
+  // 退出阈值 0.75 * spin_center_speed_。
+  if (spin_center_speed_ <= 0 || target.armor_num() != 4) {
+    center_mode_active_ = false;
+  } else {
+    const double abs_w = std::abs(target.ekf_x()[7]);
+    if (!center_mode_active_)
+      center_mode_active_ = abs_w > spin_center_speed_;
+    else
+      center_mode_active_ = abs_w >= spin_center_speed_ * 0.75;
+  }
+  const bool center_mode = center_mode_active_;
   double yaw0;
   Trajectory traj;
   Eigen::Vector2d armor_fire_aim(
@@ -119,7 +128,10 @@ Plan Planner::plan(Target target, double bullet_speed)
 
 Plan Planner::plan(std::optional<Target> target, double bullet_speed)
 {
-  if (!target.has_value()) return {false};
+  if (!target.has_value()) {
+    center_mode_active_ = false;
+    return {false};
+  }
 
   double delay_time =
     std::abs(target->ekf_x()[7]) > decision_speed_ ? high_speed_delay_time_ : low_speed_delay_time_;

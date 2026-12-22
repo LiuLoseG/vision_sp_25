@@ -1,0 +1,67 @@
+# iRAYPLE A3138CG000 + MC02 相机内参 / 手眼外参标定与测试配置
+#
+# 典型流程：
+#   1) 采图（内参+外参都可用；只标内参可加 --no-gimbal=true 不接 MC02）：
+#      ./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
+#        --output-folder=assets/img_irayple_calib
+#   2) 内参标定：
+#      ./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+#        --input-folder=assets/img_irayple_calib --mode=intrinsics
+#      （把输出的 camera_matrix / distort_coeffs 替换到本文件的占位值）
+#   3) 外参标定（四元数来自 MC02，需同时存在 i.jpg + i.txt）：
+#      ./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+#        --input-folder=assets/img_irayple_calib --mode=handeye
+#      （或 --mode=robotworld，同时输出标定板距离/偏角用于交叉验证）
+#      （把输出 R_gimbal2imubody / R_camera2gimbal / t_camera2gimbal 写入本文件）
+#   4) 标定测试：
+#      ./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=board
+#      ./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=grid
+#    提示：OpenCV CommandLineParser 对命名参数请使用 --key=value（或 -x=value）写法。
+
+#####-----标定板参数-----#####
+# pattern_type: circles（对称圆点板）或 chessboard（棋盘格）
+# 当前车上放置的是 DFVision 棋盘格：11×8 个内角点（即 12×9 个方格），方格边长 40 mm
+# （内参标定与绝对尺寸无关；外参平移比例需要按实际方格边长填写）
+pattern_type: "chessboard"
+pattern_cols: 11
+pattern_rows: 8
+square_size_mm: 40
+# 圆点板参数（仅 pattern_type: circles 使用）
+center_distance_mm: 40
+
+#####-----IMU / 云台安装关系（2026-12-22 实测：IMU x/y 相对云台反相，相当于绕 z 转 180°）-----#####
+# 由手眼外参 + 云台旋转方向反推并验证：R_g2w = R_g2i^T * q * R_g2i
+R_gimbal2imubody: [-1, 0, 0, 0, -1, 0, 0, 0, 1]
+
+#####-----iRAYPLE A3138CG000 相机-----#####
+camera_name: "irayple"
+# 标定时板子静止，可用稍长曝光获得更清晰圆点；若偏亮/偏暗自行调整曝光/增益
+exposure_ms: 20.0
+gain: 3.0
+serial: "DG00851DAK00052"
+frame_rate: 30.0
+
+#####-----MC02 下位机（提供云台四元数）-----#####
+# 与 configs/irayple_mpc.yaml 保持同一串口路径；换线/换板后用 ls -l /dev/serial/by-id/ 更新
+com_port: "/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_315736783233-if00"
+baudrate: 921600
+
+#####-----标定测试（calib_test_irayple -mode=grid）-----#####
+# 从云台旋转中心到地面网格的垂直高度（m）；按实车测量填写
+grid_height: 0.35
+# 网格每侧格数（最终网格线为 (2*grid_num+1) 条 × 两个方向）
+grid_num: 3
+# 网格间距（m）
+grid_size: 0.2
+# 四元数时间补偿（ms），用于微调图像与姿态时间对齐；一般 0
+delay: 0
+
+#####-----相机内参（2026-12-22 实测标定，18 张棋盘格，平均重投影 0.3363px）-----#####
+camera_matrix: [2086.68221482, 0, 655.011219674, 0, 2086.48582512, 531.283888459, 0, 0, 1]
+distort_coeffs: [-0.0820871181787, 0.39117141916, 8.43631632788e-06, 0.000252767348275, 0]
+
+#####-----手眼外参（2026-12-22 实测：robotworld 25 组，与 handeye 一致）-----#####
+# 相机同理想安装偏角: yaw 0.81° pitch -1.87° roll 0.57°；|t|=0.275 m；
+# 标定板水平距离 2.24 m（与 PnP 距离 ~1.98m + 相机前向偏移 0.267m 自洽）
+R_camera2gimbal: [-0.0143728615661, -0.0325661535775, 0.999366232415, -0.99984754749, 0.0103786259759, -0.0140415775566, -0.00991476816802, -0.999415694175, -0.0327103593401]
+t_camera2gimbal: [0.266641662935, -0.00881706406194, 0.0671632189157]

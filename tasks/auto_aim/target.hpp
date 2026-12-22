@@ -41,6 +41,13 @@ public:
   // 返回 false 表示匹配门限内没有找到对应编号的装甲板。
   bool update_uvl(Armor & armor, const UvlCameraContext & ctx);
 
+  // 只做 UVL 几何匹配、不改变滤波器状态；cost 返回图像四边形匹配代价，
+  // 未匹配返回 -1。供 Tracker 在一帧多块检测中挑选最优检测，避免误检把状态拉飞。
+  int match_uvl_armor(const Armor & armor, const UvlCameraContext & ctx, double & cost) const;
+
+  // 用已匹配的装甲编号 id 执行 UVL 更新（不再重新做匹配）。
+  bool update_uvl_with_id(Armor & armor, const UvlCameraContext & ctx, int id);
+
   void set_uvl_params(const UvlParams & params) { uvl_params_ = params; }
   int armor_num() const { return armor_num_; }
 
@@ -99,8 +106,10 @@ private:
 
   // UVL 观测相关
   UvlParams uvl_params_;
-  int match_uvl(const Armor & armor, const UvlModel & model) const;
-  void update_uvl_light(
+  int match_uvl(const Armor & armor, const UvlModel & model, double * out_cost = nullptr) const;
+  bool update_uvl_with_model(
+    Armor & armor, const UvlCameraContext & ctx, const UvlModel & model, int id);
+  bool update_uvl_light(
     const UvlModel & model, int id, bool is_left, const cv::Point2f & top,
     const cv::Point2f & bottom);
 

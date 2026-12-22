@@ -36,6 +36,7 @@ Tracker::Tracker(const std::string & config_path, Solver & solver)
   if (yaml["ekf_ca"]) use_ca_ = yaml["ekf_ca"].as<bool>();
   if (yaml["ekf_jerk_var"]) jerk_var_ = yaml["ekf_jerk_var"].as<double>();
   if (yaml["ekf_radius_var"]) radius_var_ = yaml["ekf_radius_var"].as<double>();
+  if (yaml["ekf_init_w_var"]) init_w_var_ = yaml["ekf_init_w_var"].as<double>();
   if (yaml["image_center"] && yaml["image_center"].IsSequence() &&
       yaml["image_center"].size() == 2) {
     image_center_ = cv::Point2f(
@@ -337,7 +338,7 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
                      armor.name == ArmorName::five);
 
   if (is_balance) {
-    Eigen::VectorXd P0_dig{{1, 1, 1, 1, 1, 1, 0.4, 9.0, radius_var_, 1e-3, 1e-3, 4, 4}};
+    Eigen::VectorXd P0_dig{{1, 1, 1, 1, 1, 1, 0.4, init_w_var_, radius_var_, 1e-3, 1e-3, 4, 4}};
     target_ = Target(armor, t, 0.2, 2, P0_dig);
   }
 
@@ -357,7 +358,7 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
     // 初始线速度方差不宜过大：PnP 噪声下会立刻估出几 m/s 的假速度，
     // 短暂丢检时预测位置飞走，重捕后目标/红框大幅摆动；
     // 初始角速度方差放大，让自转目标（小陀螺 w≈2~6rad/s）在 0.3s 内收敛。
-    Eigen::VectorXd P0_dig{{1, 1, 1, 1, 1, 1, 0.4, 9.0, radius_var_, 1e-3, 1e-3, 4, 4}};
+    Eigen::VectorXd P0_dig{{1, 1, 1, 1, 1, 1, 0.4, init_w_var_, radius_var_, 1e-3, 1e-3, 4, 4}};
     target_ = Target(armor, t, 0.2, 4, P0_dig);
   }
 
@@ -378,17 +379,26 @@ bool Tracker::update_target(std::list<Armor> & armors, std::chrono::steady_clock
   target_.predict(t);
 
   if (observation_ == Observation::uvl) {
-    // UVL 观测不需要分类器给出的编号：直接对每块（已按敌方颜色过滤的）装甲板做
-    // 几何门控匹配，匹配成功就以图像灯条观测更新整车状态。
-    // 仿真/实车的小装甲编号分类都不可靠，按编号过滤会丢掉大量有效观测
-    // （实测 2m/s 平移时有 27% 的帧因此被判为 temp_lost，只能开环预测）。
+    // UVL 观测不需要分类器给出的编号：对每块（已按敌方颜色过滤的）装甲板做
+    // 几何门控匹配。但真实场景里蓝灯反射/其它蓝色物体会产生多块误检，如果
+    // 所有检测都依次更新同一个滤波器，误检会把状态拉飞；这里只挑匹配代价最小、
+    // 且在门限内的一块执行更新。
     const auto ctx = camera_context();
-    int matched = 0;
+    Armor * best_armor = nullptr;
+    int best_id = -1;
+    double best_cost = std::numeric_limits<double>::infinity();
     for (auto & armor : armors) {
       if (armor.points.size() != 4) continue;
-      if (target_.update_uvl(armor, ctx)) ++matched;
+      double cost = std::numeric_limits<double>::infinity();
+      const int id = target_.match_uvl_armor(armor, ctx, cost);
+      if (id >= 0 && cost < best_cost) {
+        best_cost = cost;
+        best_id = id;
+        best_armor = &armor;
+      }
     }
-    return matched > 0;
+    if (best_armor == nullptr) return false;
+    return target_.update_uvl_with_id(*best_armor, ctx, best_id);
   }
 
   int found_count = 0;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <numeric>
 
@@ -184,6 +185,10 @@ void Target::clamp_state()
     ekf_.x[11] = std::clamp(ekf_.x[11], -20.0, 20.0);
     ekf_.x[12] = std::clamp(ekf_.x[12], -20.0, 20.0);
   }
+  // 线速度：RM 地面机器人最大约 3m/s，限幅防止单帧异常观测/错误匹配把速度推飞
+  ekf_.x[1] = std::clamp(ekf_.x[1], -12.0, 12.0);
+  ekf_.x[3] = std::clamp(ekf_.x[3], -12.0, 12.0);
+  ekf_.x[5] = std::clamp(ekf_.x[5], -12.0, 12.0);
   ekf_.x[6] = tools::limit_rad(ekf_.x[6]);
 }
 
@@ -280,8 +285,9 @@ void Target::update_ypda(const Armor & armor, int id)
 
 // ============================ UVL 观测（无 PnP） ============================
 
-int Target::match_uvl(const Armor & armor, const UvlModel & model) const
+int Target::match_uvl(const Armor & armor, const UvlModel & model, double * out_cost) const
 {
+  if (out_cost) *out_cost = std::numeric_limits<double>::infinity();
   if (armor.points.size() != 4) return -1;
 
   // 候选：预测“正面朝向相机”的装甲板，取最正对的 3 块（与 awakening 一致）
@@ -298,8 +304,10 @@ int Target::match_uvl(const Armor & armor, const UvlModel & model) const
   const std::array<cv::Point2f, 4> meas{
     armor.points[0], armor.points[1], armor.points[2], armor.points[3]};
 
-  // 还没跳出过 0 号板时放宽门限（此时状态本身不可信）
-  const double gate = jumped ? uvl_params_.match_gate : uvl_params_.match_gate_not_init;
+  // 仅初始化前几帧（且尚未跳板）放宽门限；稳定跟踪后必须用严格门限，
+  // 否则代价 900+ 的错误检测/错误装甲编号会把状态一下拉飞。
+  const bool initializing = (update_count_ < 3) && !jumped;
+  const double gate = initializing ? uvl_params_.match_gate_not_init : uvl_params_.match_gate;
 
   auto edge_angle = [](const cv::Point2f & a, const cv::Point2f & b) {
     return std::atan2(b.y - a.y, b.x - a.x);
@@ -344,16 +352,29 @@ int Target::match_uvl(const Armor & armor, const UvlModel & model) const
     }
   }
 
+  if (out_cost) *out_cost = best_cost;
   if (best_id < 0 || best_cost > gate) {
     tools::logger()->debug(
       "[Target] UVL match out of gate: {:.1f} (gate={:.0f}) r={:.3f} pos=({:.2f},{:.2f})",
       best_cost, gate, ekf_.x[8], ekf_.x[0], ekf_.x[2]);
+    if (std::getenv("SP_UVL_DEBUG") != nullptr)
+      tools::logger()->info(
+        "[UvlDbg] reject cost={:.1f} gate={:.0f} best_id={} meas_c=({:.1f},{:.1f}) "
+        "state=({:.2f},{:.2f}) v=({:.2f},{:.2f}) r={:.3f} a={:.2f} w={:.2f} jumped={}",
+        best_cost, gate, best_id, armor.center.x, armor.center.y, ekf_.x[0], ekf_.x[2],
+        ekf_.x[1], ekf_.x[3], ekf_.x[8], ekf_.x[6], ekf_.x[7], jumped);
     return -1;
   }
+  if (std::getenv("SP_UVL_DEBUG") != nullptr)
+    tools::logger()->info(
+      "[UvlDbg] match id={} cost={:.1f} meas_c=({:.1f},{:.1f}) state=({:.2f},{:.2f}) "
+      "v=({:.2f},{:.2f}) r={:.3f} a={:.2f} w={:.2f} jumped={}",
+      best_id, best_cost, armor.center.x, armor.center.y, ekf_.x[0], ekf_.x[2], ekf_.x[1],
+      ekf_.x[3], ekf_.x[8], ekf_.x[6], ekf_.x[7], jumped);
   return best_id;
 }
 
-void Target::update_uvl_light(
+bool Target::update_uvl_light(
   const UvlModel & model, int id, bool is_left, const cv::Point2f & top,
   const cv::Point2f & bottom)
 {
@@ -379,17 +400,78 @@ void Target::update_uvl_light(
     return c;
   };
 
+  const auto z_pred = h(ekf_.x);
+  const Eigen::VectorXd res = z_subtract(z, z_pred);
+  const Eigen::MatrixXd S = H * ekf_.P * H.transpose() + R;
+  const double nis = res.transpose() * S.inverse() * res;
+
+  if (std::getenv("SP_UVL_DEBUG") != nullptr) {
+    const Eigen::VectorXd dx = ekf_.P * H.transpose() * S.inverse() * res;
+    tools::logger()->info(
+      "[UvlDbg] light id={} {} z=({:.3f},{:.1f},{:.1f},{:.1f}) pred=({:.3f},{:.1f},{:.1f},"
+      "{:.1f}) res=({:.3f},{:.1f},{:.1f},{:.1f}) dx=({:.3f},{:.3f},{:.3f},{:.3f},{:.3f}) "
+      "dth={:.4f} dw={:.3f} P=({:.3f},{:.3f},{:.3f}) nis={:.1f}",
+      id, is_left ? "L" : "R", z[0], z[1], z[2], z[3], z_pred[0], z_pred[1], z_pred[2],
+      z_pred[3], res[0], res[1], res[2], res[3], dx[0], dx[2], dx[6], dx[7], dx[8], dx[6],
+      dx[7], ekf_.P(6, 6), ekf_.P(7, 7), ekf_.P(6, 7), nis);
+  }
+
+  // 单条灯条的新息卡方门控：匹配代价通过但和当前预测严重冲突的观测（常见于误检/错误
+  // 编号）如果放进去会把状态直接拉飞。χ²(4) 99.99% 约 23.5；这里留足余量取 300，
+  // 只拦明显离谱的观测，避免快速运动时把正常更新也误杀。
+  constexpr double MAX_UVL_NIS = 300.0;
+  if (!std::isfinite(nis) || nis > MAX_UVL_NIS) {
+    tools::logger()->debug(
+      "[Target] UVL light rejected by NIS: {:.1f} (id={} {})", nis, id, is_left ? "L" : "R");
+    return false;
+  }
+
   ekf_.update(z, H, R, h, z_subtract);
+  return true;
+}
+
+int Target::match_uvl_armor(const Armor & armor, const UvlCameraContext & ctx, double & cost) const
+{
+  cost = std::numeric_limits<double>::infinity();
+  if (armor.points.size() != 4) return -1;
+  UvlModel model(ctx, armor_num_, armor_type, name);
+  return match_uvl(armor, model, &cost);
 }
 
 bool Target::update_uvl(Armor & armor, const UvlCameraContext & ctx)
 {
   if (armor.points.size() != 4) return false;
-
   UvlModel model(ctx, armor_num_, armor_type, name);
-
   const int id = match_uvl(armor, model);
   if (id < 0) return false;
+  return update_uvl_with_model(armor, ctx, model, id);
+}
+
+bool Target::update_uvl_with_id(Armor & armor, const UvlCameraContext & ctx, int id)
+{
+  if (armor.points.size() != 4) return false;
+  UvlModel model(ctx, armor_num_, armor_type, name);
+  return update_uvl_with_model(armor, ctx, model, id);
+}
+
+bool Target::update_uvl_with_model(
+  Armor & armor, const UvlCameraContext & ctx, const UvlModel & model, int id)
+{
+  const Eigen::VectorXd x_before = ekf_.x;
+  const Eigen::MatrixXd P_before = ekf_.P;
+
+  // 一块完整装甲板 = 左灯条 + 右灯条两条 UVL 观测；只要有一条被 NIS 门控拒绝，
+  // 就回滚整块装甲的更新，避免单侧灯条更新出半残状态。
+  if (
+    !update_uvl_light(model, id, true, armor.points[0], armor.points[3]) ||
+    !update_uvl_light(model, id, false, armor.points[1], armor.points[2])) {
+    ekf_.x = x_before;
+    ekf_.P = P_before;
+    return false;
+  }
+
+  clamp_state();
+  clamp_state();
 
   if (id != 0) jumped = true;
 
@@ -399,11 +481,11 @@ bool Target::update_uvl(Armor & armor, const UvlCameraContext & ctx)
   last_id = id;
   update_count_++;
 
-  // 一块完整装甲板 = 左灯条 + 右灯条两条 UVL 观测
-  update_uvl_light(model, id, true, armor.points[0], armor.points[3]);
-  update_uvl_light(model, id, false, armor.points[1], armor.points[2]);
-  clamp_state();
-  clamp_state();
+  if (std::getenv("SP_UVL_DEBUG") != nullptr)
+    tools::logger()->info(
+      "[UvlDbg] update id={} state=({:.2f},{:.2f}) v=({:.2f},{:.2f}) r={:.3f} a={:.2f} "
+      "w={:.2f}",
+      id, ekf_.x[0], ekf_.x[2], ekf_.x[1], ekf_.x[3], ekf_.x[8], ekf_.x[6], ekf_.x[7]);
 
   // 用滤波后的整车状态回填装甲板三维量（debug / 其它模块仍在用这些字段）
   const Eigen::Matrix3d R_armor2world = model.R_armor2world(ekf_.x, id);
@@ -436,6 +518,13 @@ std::vector<Eigen::Vector4d> Target::armor_xyza_list() const
 bool Target::diverged() const
 {
   if (!ekf_.x.allFinite()) return true;
+  // 位置明显超出场地范围也直接判发散，避免状态被拉飞到几米外仍继续输出
+  const double dist_xy = std::hypot(ekf_.x[0], ekf_.x[2]);
+  if (!(dist_xy < 15.0) || !(std::abs(ekf_.x[4]) < 3.0)) {
+    tools::logger()->debug(
+      "[Target] position diverged: ({:.2f},{:.2f},{:.2f})", ekf_.x[0], ekf_.x[2], ekf_.x[4]);
+    return true;
+  }
   // clamp_state 会把 r、r+l 限幅到合法区间，这里必须用闭区间判断，否则状态
   // 一到限幅边界就会误报发散导致 Tracker 清状态重捕。
   const double min_r = (name == ArmorName::outpost || name == ArmorName::base) ? 0.05 : 0.0;
