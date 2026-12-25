@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # 接入一个**已经在运行**的 rm_aim_sim 仿真器。
 #
-# 本脚本只运行本仓库的 standard_sim 客户端：**不会启动、也不会关闭仿真器**。
+# 本脚本只运行本仓库的自瞄客户端：**不会启动、也不会关闭仿真器**。
+# 默认 standard_sim + configs/sim.yaml；SIM_MPC=1 时用
+# auto_aim_debug_mpc_sim + configs/sim_mpc.yaml（实车校准参数）。
 # 仿真器的开关完全由你自己在另一个终端 / 窗口里控制。
 #
 # 用法：
@@ -9,6 +11,7 @@
 #   ./scripts/sim_client.sh 30               # 跑 30 秒后自己退出
 #   ./scripts/sim_client.sh 30 --no-fire     # 额外参数原样传给客户端
 #   ./scripts/sim_client.sh 0 --show         # 打开 OpenCV 检测窗口
+#   SIM_MPC=1 ./scripts/sim_client.sh 30     # 用 MPC 客户端 + configs/sim_mpc.yaml
 #
 # 前置（另一个终端，自己决定什么时候关）：
 #   ./scripts/run_sim.sh                                        # 默认场景
@@ -22,8 +25,13 @@
 set -uo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-BIN="$ROOT/build/standard_sim"
-CONFIG="$ROOT/configs/sim.yaml"
+if [[ "${SIM_MPC:-0}" == "1" ]]; then
+  BIN="$ROOT/build/auto_aim_debug_mpc_sim"
+  CONFIG="$ROOT/configs/sim_mpc.yaml"
+else
+  BIN="$ROOT/build/standard_sim"
+  CONFIG="$ROOT/configs/sim.yaml"
+fi
 
 DURATION="0"
 if [[ $# -gt 0 && "$1" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
@@ -77,8 +85,8 @@ MSG
 fi
 
 if [[ ! -x "$BIN" ]]; then
-  printf '找不到 %s，先编译：\n  cmake --build %s/build --target standard_sim -j8\n' \
-    "$BIN" "$ROOT" >&2
+  printf '找不到 %s，先编译：\n  cmake --build %s/build --target %s -j8\n' \
+    "$BIN" "$ROOT" "$(basename "$BIN")" >&2
   exit 1
 fi
 

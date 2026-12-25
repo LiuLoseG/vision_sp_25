@@ -1,0 +1,209 @@
+# rm_aim_sim（Godot 自瞄仿真器）MPC 闭环配置 —— 放入实车测试/校准后的自瞄参数
+# ============================================================================
+# 来源：
+#   - 仿真专属项（sim 段、虚拟相机占位、传统灯条阈值、PlotJuggler）继承自
+#     configs/sim.yaml（这些是仿真器灯条光晕/虚拟相机专用的，不能照搬实车）。
+#   - 实车测试/校准后的自瞄算法参数同步自 configs/irayple_mpc.yaml
+#     （2026-12-22/23）：Tracker 确认计数、MPC(max_yaw_acc / R_yaw /
+#     mpc_max_iter / spin 中心瞄准开关)、开火门限、aimer/shooter/YOLO 门槛。
+#   - 观测模型与 EKF 过程噪声保留仿真标定值（UVL + CA 模型）：实车的
+#     observation: pnp 与 ekf_ca:false / ekf_acc_var:1 / ekf_omega_acc_var:0.5
+#     是为实车 PnP 观测噪声收紧的，照搬到仿真会把 2m/s 平移命中率从 ~75%
+#     打到 ~3%（打地面，见下方 EKF 段说明）。
+#
+# 注意：
+#   1. 仿真器每帧会用自己的虚拟相机元数据覆盖 camera_matrix / R_camera2gimbal /
+#      t_camera2gimbal，下面的相机参数仅是占位与自检，不要替换为实车标定值。
+#   2. threshold: 250 + lightbar_use_max_channel + 颜色掩码是仿真灯条光晕专用；
+#      实车的 threshold: 150 / 灰度二值化 / keep_white:false 不要照搬过来。
+#
+# 运行：
+#   ./build/auto_aim_debug_mpc_sim configs/sim_mpc.yaml --duration=30
+#   ./scripts/sim_up.sh --mpc
+#   全场景回归：SIM_MPC=1 ./scripts/sim_test.sh all 30
+#
+# 世界系：x 前、y 左、z 上；yaw 向左为正，pitch 向下为正。
+
+enemy_color: "blue"
+
+#####-----仿真通道-----#####
+sim:
+  channel: "default"
+  # 检测后端：yolo（YOLOv5 + 传统角点矫正）或 traditional（纯灯条几何）
+  # 仿真里 traditional 在干净贴图上比 YOLO 更稳，保持 traditional。
+  detector: "traditional"
+  # 图像采样 → 下发指令的额外延迟补偿（s）。实测 0~0.02 等效，再大会过冲。
+  # （仿真专有项；实车对应 Planner 的 high_speed/low_speed_delay_time）
+  aim_delay: 0.02
+  # 目标角速度前馈：仅 standard_sim(Aimer+Shooter) 使用，MPC-Sim 不用。
+  feedforward: true
+  # 前馈所用未来瞄准角的差分步长（s）
+  ff_horizon: 0.06
+  # 角加速度前馈（默认关闭：二阶差分噪声大，实测会降低命中率）
+  ff_acc: false
+  # 目标角加速度超过该值（rad/s²）时不开火；0 表示关闭（standard_sim 使用）。
+  fire_acc_limit: 0
+  # 帧间是否也持续下发控制指令（standard_sim 使用）。
+  high_rate_control: false
+  # PlotJuggler 实时曲线：UDP + JSON 发到 127.0.0.1:<plotter_port>。
+  plotter: true
+  plotter_port: 9870
+
+#####-----神经网络参数-----#####
+yolo_name: yolov5
+classify_model: assets/tiny_resnet.onnx
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+device: CPU
+# 实车校准值（2026-12-19：低照度下蓝方装甲 objectness 仅 0.40~0.60，放宽到 0.35，
+# 由几何校验 + 像素颜色校验 + Tracker 多帧确认做后级过滤）。
+# 当前 sim.detector=traditional 时这两个值不参与检测。
+min_confidence: 0.35
+use_traditional: true
+score_threshold: 0.35
+# 仿真器里的装甲图案来自贴图，分类器对编号的判别不可靠；
+# 开启后统一按普通步兵小装甲处理，保证相邻帧名字稳定。
+relax_type_check: true
+# 实车校准新增：放宽模式下强制按步兵小装甲处理 + 图像像素颜色校验（仅 YOLO 路径）。
+relax_force_infantry: true
+pixel_color_check: true
+
+#####-----ROI-----#####
+roi:
+  x: 0
+  y: 0
+  width: 1440
+  height: 1080
+
+use_roi: false
+
+#####-----传统方法参数（仿真专属）-----#####
+threshold: 250
+max_angle_error: 45 # degree
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 8
+min_armor_ratio: 1
+max_armor_ratio: 5
+max_side_ratio: 1.5
+max_rectangular_error: 25 # degree
+# 灯条是纯色高亮体：用 max(B,R) 而不是加权灰度，避免纯蓝灯条被压暗
+lightbar_use_max_channel: true
+# 只保留敌方颜色通道的亮像素，排除场地白色标线与背景
+lightbar_color_mask: true
+lightbar_color_diff: 40
+# 注意：实车配置里的 lightbar_color_mask_keep_white: false 不要照搬！
+# 实车灯条没有过曝白芯，而仿真灯条有白色亮芯；关闭 keep_white 会把仿真灯条
+# 的白芯像素剔除、灯条变短，PnP 角点错位 → 运动靶命中率暴跌（实测 90%→10%）。
+
+#####-----tracker参数（实车校准值）-----#####
+# 实车检测有间歇性漏帧：3 帧确认 + 确认期间允许 2 帧漏检；25 帧 temp_lost。
+min_detect_count: 3
+max_detect_miss_count: 2
+max_temp_lost_count: 25
+outpost_max_temp_lost_count: 75
+# 图像中心像素坐标（跟踪器优先选择靠近中心的装甲板）
+image_center: [720, 540]
+
+#####-----观测模型参数-----#####
+# pnp = 每帧 solvePnP 后对位姿滤波；uvl = 图像灯条 UVL 观测（无 PnP）。
+# 保留仿真的 UVL 标定：实车 2026-12-22 标定后单板自转测试里 UVL 整车状态退化，
+# 才把实车配置切回 pnp；仿真场景是多板整车且 UVL 参数已完整标定。
+observation: uvl
+# 仿真 UVL 标定值（CA 匀加速模型 + 松 omega 先验）。实车 irayple_mpc.yaml 的
+# ekf_ca:false / ekf_acc_var:1 / ekf_omega_acc_var:0.5 / ekf_jerk_var:20 /
+# ekf_radius_var:0.04 是为实车 PnP 观测噪声收紧的，不能照搬：仿真实测
+# 2m/s 平移 76.6%→3.4%（大量弹着点 ground）、自转 98.3%→51.6%。
+ekf_ca: true
+ekf_acc_var: 100
+ekf_omega_acc_var: 50
+ekf_jerk_var: 200
+
+uvl:
+  sigma_px_by_length: 0.1        # 灯条中心像素噪声 = 比例 * 灯条像素长度
+  sigma_length_by_length: 0.3    # 灯条长度噪声 = 比例 * 灯条像素长度
+  sigma_angle: 0.2               # 灯条倾角噪声 (rad)
+  match_w_center: 5.0
+  match_w_angle: 10.0
+  match_w_side_length: 1.0
+  match_gate: 300.0
+  match_gate_not_init: 1000.0
+
+#####-----aimer参数（实车校准值）-----#####
+yaw_offset: 0 # degree
+pitch_offset: 0 # degree
+comming_angle: 55 # degree
+leaving_angle: 20 # degree
+decision_speed: 7 # rad/s
+# 实车校准值：Planner 不用旧 Aimer 的固定延迟（MPC-Sim 路径用 aim_delay 前推）
+high_speed_delay_time: 0.0 # s
+low_speed_delay_time: 0.0 # s
+
+#####-----shooter参数（standard_sim 使用；MPC 用 Planner 的 fire_thresh）-----#####
+first_tolerance: 3 # degree
+second_tolerance: 2 # degree
+judge_distance: 2 # m
+auto_fire: true
+# 按装甲半宽/距离折算角度容差，并取与上面固定值的较小者；0 表示只角固定值
+aim_tolerance_ratio: 0.8
+# 目标自转（|wz| > aim_spin_speed）时改用更严的容差
+aim_tolerance_ratio_spin: 0.4
+aim_spin_speed: 3.0
+# 目标加速度估计超过该值（m/s²）时不开火：0 表示关闭
+fire_acc_limit: 3.0
+
+#####-----相机（仿真占位，运行期被仿真器元数据覆盖）-----#####
+camera_name: "sim"
+exposure_ms: 2.5
+gain: 16.9
+vid_pid: "0000:0000"
+
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+
+# 1440x1080、垂直 FOV 45°: fx = fy = 540 / tan(22.5°)
+camera_matrix: [1303.58, 0, 720, 0, 1303.58, 540, 0, 0, 1]
+distort_coeffs: [0, 0, 0, 0, 0]
+
+# 理想 optical -> gimbal：x 右、y 下、z 前 转  gimbal x 前、y 左、z 上
+R_camera2gimbal: [0, 0, 1, -1, 0, 0, 0, -1, 0]
+t_camera2gimbal: [0.08, 0, 0.04]
+
+#####-----cboard参数（仿真不使用）-----#####
+quaternion_canid: 0x100
+bullet_speed_canid: 0x101
+send_canid: 0xff
+can_interface: "can0"
+
+#####-----gimbal参数（仿真不使用）-----#####
+com_port: "/dev/gimbal"
+yaw_kp: 0
+yaw_kd: 0
+pitch_kp: 0
+pitch_kd: 0
+
+#####-----planner（MPC）参数（实车校准值）-----#####
+fire_thresh: 0.0035
+
+# 实车 2026-12-22 校准：
+#   1) mpc_max_iter: 50（ADMM 收敛，避免加速度超限 1.2 倍）
+#   2) R_yaw: 100（原 R=1 时 plan_yaw_vel 峰值 4rad/s，云台跟不上导致枪管滞后）
+#   3) spin_center_speed: 0.0（实车自转靶测试中中心瞄准会让云台几乎不动，关闭）
+mpc_max_iter: 50
+spin_center_speed: 0.0
+spin_fire_thresh: 0.06
+
+max_yaw_acc: 20
+Q_yaw: [9.0e+6, 0]
+R_yaw: [100]
+
+max_pitch_acc: 100
+Q_pitch: [9.0e+6, 0]
+R_pitch: [1]
+
+#####-----buff_detector参数-----#####
+model: "assets/yolo11_buff_int8.xml"
+
+#####-----buff_aimer参数-----#####
+fire_gap_time: 0.700
+predict_time: 0.120

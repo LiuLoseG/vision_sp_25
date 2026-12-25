@@ -5,7 +5,7 @@
 # 用法：
 #   ./scripts/sim_up.sh                 # 仿真器（自瞄开关=开）+ 客户端(standard_sim)
 #   ./scripts/sim_up.sh --button        # 仿真器启动时自瞄“关”，由画面复选框控制
-#   ./scripts/sim_up.sh --mpc           # 客户端换成 MPC 版本 auto_aim_debug_mpc_sim
+#   ./scripts/sim_up.sh --mpc           # 客户端换成 MPC 版（auto_aim_debug_mpc_sim + configs/sim_mpc.yaml）
 #   ./scripts/sim_up.sh --config=res://configs/translate.cfg
 #   ./scripts/sim_up.sh log             # tail 客户端日志
 #   ./scripts/sim_stop.sh               # 停止仿真器 + 客户端
@@ -43,9 +43,10 @@ for arg in "$@"; do
 done
 
 # 客户端命令：默认 standard_sim（Aimer+Shooter），--mpc 时用 MPC 规划器版本
+# （configs/sim_mpc.yaml = 仿真专属设置 + irayple_mpc.yaml 实车校准的算法参数）
 if [[ $MPC -eq 1 ]]; then
   CLIENT_BIN="$ROOT/build/auto_aim_debug_mpc_sim"
-  CLIENT_ARGS=("$ROOT/configs/sim.yaml")
+  CLIENT_ARGS=("$ROOT/configs/sim_mpc.yaml")
 else
   CLIENT_BIN="$BIN"
   CLIENT_ARGS=()

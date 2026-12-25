@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# 用本仓库自瞄代码（build/standard_sim）在 rm_aim_sim 仿真器上做闭环测试。
+# 用本仓库自瞄代码（build/standard_sim / auto_aim_debug_mpc_sim）在 rm_aim_sim 仿真器上做闭环测试。
 #
 # 用法：
 #   ./scripts/sim_test.sh                     # 跑 all：静止/平移/自转/复合靶，各 40s
 #   ./scripts/sim_test.sh static 60           # 只测静止靶 60s
 #   ./scripts/sim_test.sh combined 40         # 只测复合靶（平移+自转）
 #   ./scripts/sim_test.sh all 40 --no-fire    # 只跟踪不发弹
+#   SIM_MPC=1 ./scripts/sim_test.sh all 30    # 用 MPC 客户端 + configs/sim_mpc.yaml（实车校准参数）
 #
 # 场景：static / translate_slow / translate / spin / combined / combined_hard
 # 输出：每个场景结束打印仿真端口径的 fired/hit/resolved/rate。
@@ -16,8 +17,13 @@ set -uo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 SIM_DIR="${RM_AIM_SIM_DIR:-$HOME/rm_aim_sim}"
-BIN="$ROOT/build/standard_sim"
-CONFIG="$ROOT/configs/sim.yaml"
+if [[ "${SIM_MPC:-0}" == "1" ]]; then
+  BIN="$ROOT/build/auto_aim_debug_mpc_sim"
+  CONFIG="${SIM_CONFIG:-$ROOT/configs/sim_mpc.yaml}"
+else
+  BIN="$ROOT/build/standard_sim"
+  CONFIG="${SIM_CONFIG:-$ROOT/configs/sim.yaml}"
+fi
 
 SCENARIO="${1:-all}"
 DURATION="${2:-40}"
@@ -25,7 +31,8 @@ shift 2 2>/dev/null || true
 EXTRA=("$@")
 
 if [[ ! -x "$BIN" ]]; then
-  printf '找不到 %s，先编译：cd %s/build && make standard_sim -j8\n' "$BIN" "$ROOT" >&2
+  printf '找不到 %s，先编译：cmake --build %s/build --target %s -j8\n' \
+    "$BIN" "$ROOT" "$(basename "$BIN")" >&2
   exit 1
 fi
 if [[ ! -x "$SIM_DIR/run.sh" ]]; then
@@ -56,9 +63,16 @@ fi
 
 SIM_PID=""
 cleanup() {
-  # 只结束本脚本自己启动的那一个进程（run.sh exec 成 godot，PID 不变）。
-  # 不再用 pkill -f godot：那会误杀你手动开着的仿真器。
-  [[ -n "$SIM_PID" ]] && kill "$SIM_PID" 2>/dev/null
+  # 只结束本脚本自己启动的那一个进程（子 shell 里 exec ./run.sh，最终 exec 成 godot，
+  # PID 不变）。不再用 pkill -f godot：那会误杀你手动开着的仿真器。
+  if [[ -n "$SIM_PID" ]] && kill -0 "$SIM_PID" 2>/dev/null; then
+    kill "$SIM_PID" 2>/dev/null
+    for _ in $(seq 1 10); do
+      kill -0 "$SIM_PID" 2>/dev/null || break
+      sleep 0.2
+    done
+    kill -0 "$SIM_PID" 2>/dev/null && kill -KILL "$SIM_PID" 2>/dev/null
+  fi
   SIM_PID=""
   sleep 0.3
   rm -rf /dev/shm/rm_aim_sim_default
@@ -70,19 +84,34 @@ run_scene() {
   echo "=================== 场景: $name ==================="
   cleanup >/dev/null 2>&1
   rm -f /tmp/sim_scene.log
-  ( cd "$SIM_DIR" && ./run.sh --max-fps 120 --disable-vsync -- --remote --config="$cfg" \
+  # 子 shell 里用 exec，保证 SIM_PID 就是最终的 godot 进程（否则 kill 只能杀掉子 shell，
+  # 残留的 godot 会在下一个场景继续抢 SharedMemory/GPU，帧率骤降、统计数据串会话）。
+  ( cd "$SIM_DIR" && exec ./run.sh --max-fps 120 --disable-vsync -- --remote --config="$cfg" \
       --quit-after-seconds=$((DURATION + 60)) > /tmp/sim_scene.log 2>&1 ) &
   SIM_PID=$!
 
   # 等共享内存通道出现
+  local ready=0
   for _ in $(seq 1 60); do
-    [[ -f /dev/shm/rm_aim_sim_default/state.json ]] && break
+    if [[ -f /dev/shm/rm_aim_sim_default/state.json ]]; then
+      ready=1
+      break
+    fi
     sleep 0.5
   done
+  if [[ $ready -ne 1 ]]; then
+    echo "[sim_test] 仿真器 30s 内没有就绪，日志尾部：" >&2
+    tail -20 /tmp/sim_scene.log >&2
+    cleanup >/dev/null 2>&1
+    return 1
+  fi
   sleep 8   # 让场景稳定（warmup + 云台归位）
 
+  local log_file
+  log_file="/tmp/sim_client_$(basename "$cfg" .cfg).log"
   ( cd "$ROOT" && "$BIN" "$CONFIG" --duration="$DURATION" ${EXTRA[@]+"${EXTRA[@]}"} 2>&1 \
-      | grep -E '\[Sim\] 结束|标定|检测后端' )
+      | tee "$log_file" \
+      | grep -E '\[(Sim|MPC-Sim)\] 结束|\[(Sim|MPC-Sim)\] 致命错误|标定|检测后端' )
 
   # 仿真器侧的权威统计（与本轮客户端统计一致，用于交叉核对）
   python3 "$ROOT/tools/sim_impact_report.py" 2>/dev/null | head -2
