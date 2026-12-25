@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <stdexcept>
 #include <tuple>
 
 #include "tools/logger.hpp"
@@ -37,6 +38,13 @@ Tracker::Tracker(const std::string & config_path, Solver & solver)
   if (yaml["ekf_jerk_var"]) jerk_var_ = yaml["ekf_jerk_var"].as<double>();
   if (yaml["ekf_radius_var"]) radius_var_ = yaml["ekf_radius_var"].as<double>();
   if (yaml["ekf_init_w_var"]) init_w_var_ = yaml["ekf_init_w_var"].as<double>();
+  if (yaml["four_armor_radius"]) {
+    const double configured_radius = yaml["four_armor_radius"].as<double>();
+    if (!std::isfinite(configured_radius) || configured_radius <= 0.0 || configured_radius > 0.5) {
+      throw std::runtime_error("four_armor_radius must be finite and in (0, 0.5] m");
+    }
+    four_armor_radius_ = configured_radius;
+  }
   if (yaml["image_center"] && yaml["image_center"].IsSequence() &&
       yaml["image_center"].size() == 2) {
     image_center_ = cv::Point2f(
@@ -359,7 +367,7 @@ bool Tracker::set_target(std::list<Armor> & armors, std::chrono::steady_clock::t
     // 短暂丢检时预测位置飞走，重捕后目标/红框大幅摆动；
     // 初始角速度方差放大，让自转目标（小陀螺 w≈2~6rad/s）在 0.3s 内收敛。
     Eigen::VectorXd P0_dig{{1, 1, 1, 1, 1, 1, 0.4, init_w_var_, radius_var_, 1e-3, 1e-3, 4, 4}};
-    target_ = Target(armor, t, 0.2, 4, P0_dig);
+    target_ = Target(armor, t, four_armor_radius_, 4, P0_dig);
   }
 
   // 普通车辆目标的过程噪声可由 yaml 覆盖（默认值与历史实现一致）

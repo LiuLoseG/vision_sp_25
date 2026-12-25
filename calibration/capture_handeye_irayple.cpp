@@ -192,7 +192,7 @@ int main(int argc, char * argv[])
         if (img.empty()) continue;
 
         std::vector<cv::Point2f> centers;
-        const bool found = calib::detect_board(img, board, centers);
+        const bool found = calib::detect_board(img, board, centers, false);
         if (!found) {
           has_prev = false;
           continue;

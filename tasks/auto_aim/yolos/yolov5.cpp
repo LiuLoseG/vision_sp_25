@@ -381,49 +381,69 @@ Color YOLOV5::get_pixel_color(const cv::Mat & bgr_img, const Armor & armor) cons
                               cv::norm(armor.points[3] - armor.points[2]));
   const double band = std::clamp(avg_w * 0.12, 3.0, 14.0);
 
-  auto is_near_lightbar = [&](int x, int y) {
-    // x, y 为 bb 内坐标，转回原图坐标计算到左右灯条边的距离
-    const cv::Point2f pt(static_cast<float>(x + bb.x), static_cast<float>(y + bb.y));
-    const double dl = dist_to_segment(pt, armor.points[0], armor.points[3]);
-    const double dr = dist_to_segment(pt, armor.points[1], armor.points[2]);
-    return std::min(dl, dr) <= band;
-  };
-
-  int max_bright = 0;
+  // 分别统计左/右两侧灯条带内的最亮值（x, y 为 bb 内坐标，转回原图坐标计算距离）
+  int max_bright = 0, left_max = 0, right_max = 0;
   for (int y = 0; y < roi.rows; ++y) {
     const auto * row = roi.ptr<cv::Vec3b>(y);
     for (int x = 0; x < roi.cols; ++x) {
-      if (!is_near_lightbar(x, y)) continue;
-      max_bright = std::max({max_bright, int(row[x][0]), int(row[x][1]), int(row[x][2])});
+      const cv::Point2f pt(static_cast<float>(x + bb.x), static_cast<float>(y + bb.y));
+      const double dl = dist_to_segment(pt, armor.points[0], armor.points[3]);
+      const double dr = dist_to_segment(pt, armor.points[1], armor.points[2]);
+      if (std::min(dl, dr) > band) continue;
+      const int bright = std::max({int(row[x][0]), int(row[x][1]), int(row[x][2])});
+      max_bright = std::max(max_bright, bright);
+      if (dl <= band) left_max = std::max(left_max, bright);
+      if (dr <= band) right_max = std::max(right_max, bright);
     }
   }
   if (max_bright < 30) return Color::extinguish;
 
+  // 真实装甲板左右各有一根灯条：两侧都必须有足够亮的像素，且亮度不能差太多。
+  // 云台横梁两端的单根装饰灯带 / 反光只有一侧亮，会被 YOLO 偶尔预测成装甲板
+  // （例如 0.36 置信度的蓝 three small），在这里直接拒绝。
+  const int min_side_bright = std::max(60, static_cast<int>(binary_threshold_ * 0.8));
+  const bool both_sides_bright = left_max >= min_side_bright &&
+                                 right_max >= min_side_bright &&
+                                 std::min(left_max, right_max) * 100 >= max_bright * 40;
+  if (!both_sides_bright) {
+    if (std::getenv("SP_YOLO_DEBUG") != nullptr) {
+      tools::logger()->info(
+        "[YOLO] drop lightbar pair missing left_max={} right_max={} max={} band={:.1f}",
+        left_max, right_max, max_bright, band);
+    }
+    return Color::extinguish;
+  }
+
   // 只统计最亮的一部分灯条像素
   const int bright_thresh = std::max(30, max_bright * 55 / 100);
   double B = 0, G = 0, R = 0;
-  int n = 0;
+  int n = 0, n_left = 0, n_right = 0;
   for (int y = 0; y < roi.rows; ++y) {
     const auto * row = roi.ptr<cv::Vec3b>(y);
     for (int x = 0; x < roi.cols; ++x) {
-      if (!is_near_lightbar(x, y)) continue;
+      const cv::Point2f pt(static_cast<float>(x + bb.x), static_cast<float>(y + bb.y));
+      const double dl = dist_to_segment(pt, armor.points[0], armor.points[3]);
+      const double dr = dist_to_segment(pt, armor.points[1], armor.points[2]);
+      if (std::min(dl, dr) > band) continue;
       const auto v = row[x];
       if (std::max({int(v[0]), int(v[1]), int(v[2])}) < bright_thresh) continue;
+      if (dl <= band) ++n_left;
+      if (dr <= band) ++n_right;
       B += v[0];
       G += v[1];
       R += v[2];
       ++n;
     }
   }
-  if (n == 0) return Color::extinguish;
+  if (n == 0 || n_left < 4 || n_right < 4) return Color::extinguish;
   B /= n;
   G /= n;
   R /= n;
 
   if (std::getenv("SP_YOLO_DEBUG") != nullptr) {
     tools::logger()->info(
-      "[YOLO] pixel sample B={:.0f} G={:.0f} R={:.0f} n={} max={} band={:.1f}", B, G, R, n,
-      max_bright, band);
+      "[YOLO] pixel sample B={:.0f} G={:.0f} R={:.0f} n={} (L={} R={}) max={} band={:.1f}",
+      B, G, R, n, n_left, n_right, max_bright, band);
   }
 
   if (R > 40 && R > 1.08 * B) return Color::red;

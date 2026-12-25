@@ -61,6 +61,8 @@ private:
   double jerk_var_ = 200.0;
   // 半径初值方差：默认 1e-3；PnP 模式下可放大以自适应单板自转(r→0)或整车绕心自转
   double radius_var_ = 1e-3;
+  // 普通四装甲目标的安装半径，单位 m。相邻装甲板中心距约为 sqrt(2) * radius。
+  double four_armor_radius_ = 0.2;
   // 初始角速度方差（默认 9 = σ 3rad/s）：越大越容易收敛自转目标，但单装甲/噪声下
   // 也更容易把观测残差当成角速度，造成 yaw/w 游走；可用 ekf_init_w_var 收紧
   double init_w_var_ = 9.0;

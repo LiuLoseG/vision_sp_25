@@ -37,6 +37,7 @@ const std::string keys =
   "{interval       | 800                               | 自动模式两次保存的最小间隔（ms）}"
   "{min-move       | 12.0                              | 自动模式判定位姿变化的最小平均点位移（px）}"
   "{no-display     | false                             | true=不显示 OpenCV 窗口}"
+  "{display-scale  | 0.25                              | 预览窗口缩放比例，不影响保存图像}"
   "{preview-path   |                                   | 可选：周期性把最新帧写到该路径（如 /tmp/calib_preview.jpg）}";
 
 int find_next_index(const std::string & output_folder)
@@ -72,6 +73,7 @@ int main(int argc, char * argv[])
   const int interval_ms = cli.get<int>("interval");
   const double min_move = cli.get<double>("min-move");
   const bool no_display = cli.get<bool>("no-display");
+  const double display_scale = cli.get<double>("display-scale");
   const std::string preview_path = cli.get<std::string>("preview-path");
 
   try {
@@ -81,6 +83,8 @@ int main(int argc, char * argv[])
     }
     if (interval_ms < 0) throw std::runtime_error("--interval 必须 >= 0");
     if (min_move < 0) throw std::runtime_error("--min-move 必须 >= 0");
+    if (!(display_scale > 0.0 && display_scale <= 1.0))
+      throw std::runtime_error("--display-scale 必须在 (0,1] 范围内");
 
     auto yaml = YAML::LoadFile(config_path);
     const calib::BoardSpec board = calib::load_board_spec(yaml);
@@ -208,7 +212,7 @@ int main(int argc, char * argv[])
           {24, 154}, {255, 255, 255}, 0.8);
 
         cv::Mat resized;
-        cv::resize(display, resized, {}, 0.5, 0.5);
+        cv::resize(display, resized, {}, display_scale, display_scale);
         cv::imshow("iRAYPLE calibration capture", resized);
         key = cv::waitKey(1);
         if (key == 'q' || key == 27) break;

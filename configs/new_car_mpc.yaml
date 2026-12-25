@@ -1,0 +1,204 @@
+# 新车独立配置（2026-12-25）。当前仅验证了只观测模式。
+# 运行：
+#   ./build/standard_mpc configs/new_car_mpc.yaml
+#   ./build/auto_aim_debug_mpc configs/new_car_mpc.yaml --no-control=true
+# 技术文档：
+#   docs/1.irayple_intrinsics_calibration.html（内参标定）
+#   docs/2.irayple_extrinsics_calibration.html（外参标定）
+#   docs/3.irayple_runtime_validation.html（实车验证与重投影检查）
+#   docs/4.irayple_auto_aim_runtime.html（启动、MC02 联调、数据抓取）
+#   docs/5.irayple_aim_tuning.html（检测/跟踪/MPC/offset 调参与仿真）
+#
+# 使用前必看：
+# 1. enemy_color 按打红方/蓝方修改（"red" / "blue"）。
+# 2. 2026-12-25 已完成本车 iRAYPLE 相机内参 + MC02 手眼外参标定（见下方参数）。
+#    换镜头/动相机支架/换下位机后需重新标定；不要照抄其它车的结果。
+# 3. com_port 按车上云台串口修改；yaw_offset / pitch_offset 等上实车后再调。
+
+enemy_color: "blue"
+
+#####-----神经网络参数-----#####
+yolo_name: yolov5
+classify_model: assets/tiny_resnet.onnx
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+device: CPU
+# 实测（2026-12-19 下位机/Ozone 数据 + 日志）检测框间歇性丢失、日志大量
+# detecting -> lost，且编号/大小分类在低照度下不稳定：适当放宽置信度门槛，
+# 由 Tracker 的 min_detect_count + max_detect_miss_count 做时间确认来抑制误检。
+# 蓝方装甲板在当前曝光/距离下 YOLO objectness 只有约 0.40~0.60，原 0.65/0.55
+# 会把绝大多数帧过滤掉；降到 0.35，由几何校验 + 像素颜色校验 + Tracker 确认
+# 做后级过滤。
+min_confidence: 0.35
+use_traditional: true
+score_threshold: 0.35
+
+#####-----ROI-----#####
+roi:
+  x: 0
+  y: 0
+  width: 1280
+  height: 1024
+use_roi: false
+
+#####-----传统方法参数-----#####
+threshold: 150
+max_angle_error: 45 # degree
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 5
+min_armor_ratio: 0.6
+max_armor_ratio: 6
+max_side_ratio: 2
+max_rectangular_error: 35 # degree
+# 实车灯条过曝/光晕明显：用灰度二值化（不要 max 通道，否则红/蓝光晕会并成一块导致长宽比不够）
+lightbar_use_max_channel: false
+# 颜色掩码：只保留目标颜色通道的亮像素（红方 R>threshold 且 R-B>color_diff），
+# 可排除白色数字、白袋子等干扰；本相机红灯条 R≈255/B≈60 没有过曝白芯，keep_white 关闭
+lightbar_color_mask: true
+lightbar_color_diff: 40
+lightbar_color_mask_keep_white: false
+lightbar_strict_color: false
+# 当前 iRAYPLE 相机画面偏暗，YOLO 的编号/大小分类抖动会让 Tracker 的
+# name/type 精确匹配失败（表现为 tracking -> temp_lost、detecting -> lost 频繁
+# 抖动），这里先关闭编号校验（统一按 three/small 处理），只要求检测到装甲板；
+# 标定/补光后再改回 false 以启用编号识别。
+relax_type_check: true
+# 编号头经常把普通装甲判成 outpost/base，导致 Tracker 按前哨站参数/名字匹配失败，
+# 这里在放宽模式下统一强制为步兵小装甲（three/small），保证 name/type 稳定。
+relax_force_infantry: true
+# 用图像像素颜色校验红/蓝：白/灰物体误检（暗场常见）直接丢弃，同时纠正网络颜色头
+# 把红/蓝判反的情况。注意 enemy_color 仍必须与实际目标颜色一致（红方 red / 蓝方 blue）。
+pixel_color_check: true
+
+#####-----iRAYPLE A3138CG000 相机-----#####
+camera_name: "irayple"
+# 高帧率优先：92fps 帧周期约 10.9ms，曝光需 ≤10.8ms；缩短曝光画面会变暗，可补光或提高 gain
+exposure_ms: 10.0
+gain: 1.0
+serial: "DG00851DAK00059"
+frame_rate: 92.0 # 千兆网口上限 92fps（实测约 86fps）；若丢包可降到 80
+
+#####-----tracker参数-----#####
+# 检测有间歇性漏帧时，5 帧连续命中几乎无法达成（日志中 detecting -> lost 大量
+# 出现），改为 3 帧确认 + 允许确认期间最多 2 帧漏检。
+min_detect_count: 3
+max_detect_miss_count: 2
+# 帧计数在 30~90fps 下对应 0.3~0.8s，25 帧可跨过短暂遮挡/漏检又不至于过度外推。
+max_temp_lost_count: 25
+outpost_max_temp_lost_count: 75
+# 当前 PnP 观测噪声较大（占位内参/外参），关闭 CA 加速度状态并收紧 EKF 过程噪声：
+# 默认 100/400/200 + CA 会让速度/角速度 w/加速度随机游走，导致预测装甲板和红框
+# 快速摆动、重捕后收敛很慢。
+ekf_ca: false
+ekf_acc_var: 1
+ekf_omega_acc_var: 0.5
+ekf_jerk_var: 20
+# 允许半径自适应（单板原地自转时 r→0，真实多板整车自转时 r→车体半径）
+ekf_radius_var: 0.04
+# 普通四装甲目标的旋转中心到装甲板中心距离，单位 m。
+# 当前靶车安装半径约为 0.2875 m，相邻装甲板中心距约为 0.4066 m。
+four_armor_radius: 0.2875
+# 初始角速度方差（默认 9 = σ 3rad/s）：大一点自转目标收敛快，但单板/噪声下更容易
+# 把残差当成角速度导致 yaw/w 游走；需要更稳时可收紧到 1~4
+# ekf_init_w_var: 9.0
+
+#####-----观测模型参数-----#####
+# pnp = 每帧 solvePnP 后对位姿滤波；uvl = 图像灯条 UVL 观测（无 PnP）
+# 实车自转单装甲板测试中，UVL 的整车状态
+# （r/w/yaw）在单板可见时退化，识别框会漂移发散；PnP + 位姿滤波实测连续稳定跟踪，
+# 因此正式配置先切回 pnp。UVL 链路保留（含误检过滤/匹配门控/NIS 门控），
+# 多板实车验证后可再改回 uvl 对比。
+observation: pnp
+uvl:
+  sigma_px_by_length: 0.1 # 灯条中心像素噪声 = 比例 * 灯条像素长度
+  sigma_length_by_length: 0.3 # 灯条长度噪声 = 比例 * 灯条像素长度
+  sigma_angle: 0.2 # 灯条倾角噪声 (rad)
+  match_w_center: 5.0
+  match_w_angle: 10.0
+  match_w_side_length: 1.0
+  match_gate: 300.0
+  match_gate_not_init: 1000.0
+
+#####-----aimer参数-----#####
+# MPC 规划器（standard_mpc / auto_aim_debug_mpc）会读取 yaw_offset / pitch_offset /
+# decision_speed / high_speed_delay_time / low_speed_delay_time；
+# comming_angle / leaving_angle 仅非 MPC 的 Aimer 使用。
+yaw_offset: 0 # degree，实车按弹着点微调（standard3 参考值 2）
+pitch_offset: 0 # degree，实车按弹着点微调（standard3 参考值 6.5）
+comming_angle: 55 # degree
+leaving_angle: 20 # degree
+decision_speed: 7 # rad/s
+high_speed_delay_time: 0.0 # s
+low_speed_delay_time: 0.0 # s
+
+#####-----shooter参数-----#####
+# standard_mpc 用 planner 的 fire_thresh 控制开火，本节供非 MPC 程序（standard 等）使用
+first_tolerance: 3 # 近距离射击容差，degree
+second_tolerance: 2 # 远距离射击容差，degree
+judge_distance: 2 # 距离判断阈值
+auto_fire: true # 是否由自瞄控制射击
+
+#####-----新车相机标定参数（2026-12-25）-----#####
+# 本车 IMU/云台关系：标定和运行使用相同的 IMU 安装矩阵
+R_gimbal2imubody: [-1, 0, 0, 0, -1, 0, 0, 0, 1] # IMU x/y 相对云台反相
+
+# 内参平均重投影误差 0.6737 px（26 张棋盘格，2026-12-25）
+camera_matrix: [2025.83201012, 0, 619.99234209, 0, 2028.56591107, 497.126077049, 0, 0, 1] # 26 images, filtered reprojection 0.6737 px
+distort_coeffs: [-0.0849070481124, 0.100991951797, 0.00369174868463, -0.000222945259889, 0]
+
+# 手眼外参，2026-12-25，robotworld 25 组，平移单位 m，模长 0.2026 m
+# handeye_final_20261225 为旧版倒置照片，离线重算时需额外加 --rotate-input-180=true。
+# 新版采集已经按 rotate_180 旋转，重新采集的照片不加这个选项。
+# p_gimbal = R_camera2gimbal * p_camera + t_camera2gimbal
+R_camera2gimbal: [-0.0215009283895, -0.00228815492319, 0.999766209884, -0.999402249654, 0.0271266458177, -0.0214310165938, -0.0270712663899, -0.99962938604, -0.00287003524697]
+t_camera2gimbal: [0.201021751053, 0.0227366646971, -0.0112139704422]
+
+#####-----gimbal参数-----#####
+# USB 虚拟串口使用 /dev/serial/by-id 稳定路径（当前 MC02 下位机为 STM32 VCP，
+# 对应 /dev/ttyACM1，避免与 CMSIS-DAP 的 /dev/ttyACM0 混淆）
+com_port: "/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_386C33773134-if00" # 新车当前枚举路径
+# 固定使用 mc02 协议（0x5A 帧头；mc02→pc cmd_id=0x01，pc→mc02 cmd_id=0x11）
+# USB 虚拟串口波特率通常不敏感；若为 USB-UART 请按实际波特率修改
+baudrate: 921600
+# 可选：把原始 mc02 串口收发数据转储到该目录（rx.bin / tx.bin）
+# 也可用环境变量覆盖：MC02_DUMP_DIR=/tmp/mc02 ./build/standard_mpc configs/new_car_mpc.yaml
+# mc02_dump_dir: "/tmp/mc02"
+
+#####-----planner（MPC）参数-----#####
+fire_thresh: 0.0035
+
+# 1) 使用 TinyMPC 投影后的可行解输出；ADMM 迭代 50 次让加速度约束真正收敛
+#    （默认 10 次时 plan_yaw_acc 会超过 max_yaw_acc 1.2 倍左右）。
+# 2) 增大 R_yaw 让规划轨迹更平滑、减少高频加减速（原 R=1 时 plan_yaw_vel
+#    峰值达 4rad/s，云台跟不上，实际开枪时枪管滞后目标约 0.1rad）。
+# 3) 高速自转目标（小陀螺）中心瞄准开关：设为 >0 时，|w| 超过该阈值改为瞄准旋转
+#    中心（云台停在中点，等装甲板扫过瞄准线才开火）；设为 0 关闭，始终逐板跟踪最近
+#    装甲板。实车自转靶测试中开启中心瞄准会让云台 / MPC 瞄准框长时间几乎不动
+#    （提高转速后再次触发），当前设为 0 关闭，保证连续跟踪；需要打高速小陀螺时可再
+#    调大阈值启用（planner 内部带 25% 滞回，避免 w 在阈值附近抖动）。
+mpc_max_iter: 50
+spin_center_speed: 0.0
+spin_fire_thresh: 0.06
+
+max_yaw_acc: 20
+Q_yaw: [9.0e+6, 0]
+R_yaw: [100]
+
+max_pitch_acc: 100
+Q_pitch: [9.0e+6, 0]
+R_pitch: [1]
+
+#####-----buff_detector参数-----#####
+# 仅 standard_mpc 启动时会构造打符模块，因此需要此键；不用打符也需保留（AUTO_AIM/IDLE 下不会运行）
+# auto_aim_debug_mpc 不构造打符模块，不需要本节
+model: "assets/yolo11_buff_int8.xml"
+
+#####-----buff_aimer参数-----#####
+# 仅 standard_mpc 需要
+fire_gap_time: 0.700 # s
+predict_time: 0.120 # s
+
+# 新车相机物理倒置，运行时与标定保持一致
+rotate_180: true

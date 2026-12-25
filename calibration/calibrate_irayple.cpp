@@ -32,6 +32,7 @@ const std::string keys =
   "{config-path c  | configs/calibration_irayple.yaml | yaml 配置文件路径 }"
   "{input-folder i | assets/img_irayple_calib          | 输入文件夹路径（jpg；外参还需 txt） }"
   "{mode m         | intrinsics                        | intrinsics / handeye / robotworld }"
+  "{rotate-input-180 | false | 旧手眼图片与内参方向相反时，读取后旋转 180 度 }"
   "{show           | false                             | true=逐张显示标定板识别结果（需 GUI） }";
 
 template <typename T>
@@ -240,7 +241,7 @@ int run_intrinsics(const std::string & config_path, const std::string & input_fo
   const auto camera_matrix_data = mat_to_vector(camera_matrix);
   const auto distort_coeffs_data = mat_to_vector(distort_coeffs);
 
-  fmt::print("\n# 内参标定结果（请复制到 configs/calibration_irayple.yaml 与 configs/irayple_mpc.yaml）\n");
+  fmt::print("\n# 内参标定结果（请核对同一车辆的标定与运行配置）\n");
   fmt::print(
     "# 重投影误差: {:.4f}px（{} 张 {}x{}）\n", mean_error, obj_points.size(), img_size.width,
     img_size.height);
@@ -266,7 +267,8 @@ struct HandEyeData
 };
 
 HandEyeData load_handeye_data(
-  const std::string & config_path, const std::string & input_folder, bool show, bool robotworld)
+  const std::string & config_path, const std::string & input_folder, bool show, bool robotworld,
+  bool rotate_input)
 {
   auto yaml = YAML::LoadFile(config_path);
   const calib::BoardSpec board = calib::load_board_spec(yaml);
@@ -318,8 +320,11 @@ HandEyeData load_handeye_data(
       continue;
     }
 
+    // io::Camera already rotates new captures. Only legacy raw images need conversion.
+    if (rotate_input) cv::rotate(img, img, cv::ROTATE_180);
     std::vector<cv::Point2f> centers_2d;
-    const bool success = calib::detect_board(img, board, centers_2d);
+    // FAST_CHECK rejects some valid low-light frames in offline calibration.
+    const bool success = calib::detect_board(img, board, centers_2d, false);
     show_board_if_needed(img, pattern_size, centers_2d, success, show);
     if (!success) {
       fmt::print(stderr, "[warn] {} 未识别到标定板，跳过\n", img_path);
@@ -402,10 +407,13 @@ void print_handeye_result(
   const cv::Mat & t_camera2gimbal, const std::vector<std::string> & extra_comments)
 {
   const Eigen::Vector3d ypr = camera_mount_deviation(R_camera2gimbal);
+  if (R_camera2gimbal.at<double>(2, 1) > 0) {
+    fmt::print(stderr, "[warn] 图像向下轴指向云台上方。请核对内参、手眼照片与运行画面方向。\n");
+  }
   const auto R_data = mat_to_vector(R_camera2gimbal);
   const auto t_data = mat_to_vector(t_camera2gimbal);
 
-  fmt::print("\n# 外参标定结果（请复制到 configs/calibration_irayple.yaml 与 configs/irayple_mpc.yaml）\n");
+  fmt::print("\n# 外参标定结果（请核对同一车辆的标定与运行配置）\n");
   fmt::print("# 相机同理想情况的偏角: yaw{:.2f} pitch{:.2f} roll{:.2f} degree\n",
              ypr[0], ypr[1], ypr[2]);
   for (const auto & line : extra_comments) fmt::print("# {}\n", line);
@@ -416,9 +424,10 @@ void print_handeye_result(
              std::sqrt(t_data[0] * t_data[0] + t_data[1] * t_data[1] + t_data[2] * t_data[2]));
 }
 
-int run_handeye(const std::string & config_path, const std::string & input_folder, bool show)
+int run_handeye(
+  const std::string & config_path, const std::string & input_folder, bool show, bool rotate_input)
 {
-  const auto data = load_handeye_data(config_path, input_folder, show, false);
+  const auto data = load_handeye_data(config_path, input_folder, show, false, rotate_input);
 
   cv::Mat R_camera2gimbal, t_camera2gimbal;
   cv::calibrateHandEye(
@@ -432,9 +441,10 @@ int run_handeye(const std::string & config_path, const std::string & input_folde
   return 0;
 }
 
-int run_robotworld(const std::string & config_path, const std::string & input_folder, bool show)
+int run_robotworld(
+  const std::string & config_path, const std::string & input_folder, bool show, bool rotate_input)
 {
-  const auto data = load_handeye_data(config_path, input_folder, show, true);
+  const auto data = load_handeye_data(config_path, input_folder, show, true, rotate_input);
 
   cv::Mat R_gimbal2camera, t_gimbal2camera;
   cv::Mat R_world2board, t_world2board;
@@ -483,11 +493,21 @@ int main(int argc, char * argv[])
   const auto input_folder = cli.get<std::string>("input-folder");
   const auto mode = cli.get<std::string>("mode");
   const bool show = cli.get<bool>("show");
+  const bool rotate_input = cli.get<bool>("rotate-input-180");
+  if (!cli.check()) {
+    cli.printErrors();
+    return 1;
+  }
+  if (rotate_input && mode == "intrinsics") {
+    fmt::print(stderr, "--rotate-input-180 仅用于手眼数据\n");
+    return 1;
+  }
+  if (rotate_input) fmt::print("旧手眼输入图像将旋转 180 度，原图保持不变。\n");
 
   try {
     if (mode == "intrinsics") return run_intrinsics(config_path, input_folder, show);
-    if (mode == "handeye") return run_handeye(config_path, input_folder, show);
-    if (mode == "robotworld") return run_robotworld(config_path, input_folder, show);
+    if (mode == "handeye") return run_handeye(config_path, input_folder, show, rotate_input);
+    if (mode == "robotworld") return run_robotworld(config_path, input_folder, show, rotate_input);
     throw std::runtime_error(
       fmt::format("未知 mode: {}（可选 intrinsics / handeye / robotworld）", mode));
   } catch (const std::exception & e) {

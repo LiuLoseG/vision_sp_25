@@ -24,6 +24,11 @@ const std::vector<cv::Point3f> SMALL_ARMOR_POINTS{
   {0, -SMALL_ARMOR_WIDTH / 2, -LIGHTBAR_LENGTH / 2},
   {0, SMALL_ARMOR_WIDTH / 2, -LIGHTBAR_LENGTH / 2}};
 
+const std::vector<cv::Point3f> & Solver::armor_points(ArmorType type)
+{
+  return type == ArmorType::big ? BIG_ARMOR_POINTS : SMALL_ARMOR_POINTS;
+}
+
 Solver::Solver(const std::string & config_path) : R_gimbal2world_(Eigen::Matrix3d::Identity())
 {
   auto yaml = YAML::LoadFile(config_path);
@@ -211,8 +216,7 @@ double Solver::solve_uvl(Armor & armor) const
 //solvePnP（获得姿态）
 void Solver::solve(Armor & armor, double yaw_hint) const
 {
-  const auto & object_points =
-    (armor.type == ArmorType::big) ? BIG_ARMOR_POINTS : SMALL_ARMOR_POINTS;
+  const auto & object_points = armor_points(armor.type);
 
   cv::Vec3d rvec, tvec;
   cv::solvePnP(
@@ -235,6 +239,7 @@ void Solver::solve(Armor & armor, double yaw_hint) const
 
   armor.ypd_in_world = tools::xyz2ypd(armor.xyz_in_world);
 
+  armor.yaw_raw = armor.ypr_in_world[0];
   // 平衡不做yaw优化，因为pitch假设不成立
   auto is_balance = (armor.type == ArmorType::big) &&
                     (armor.name == ArmorName::three || armor.name == ArmorName::four ||
@@ -278,7 +283,7 @@ std::vector<cv::Point2f> Solver::reproject_armor(
 
   // reproject
   std::vector<cv::Point2f> image_points;
-  const auto & object_points = (type == ArmorType::big) ? BIG_ARMOR_POINTS : SMALL_ARMOR_POINTS;
+  const auto & object_points = armor_points(type);
   cv::projectPoints(object_points, rvec, tvec, camera_matrix_, distort_coeffs_, image_points);
   return image_points;
 }
@@ -286,8 +291,7 @@ std::vector<cv::Point2f> Solver::reproject_armor(
 double Solver::oupost_reprojection_error(Armor armor, const double & pitch)
 {
   // solve
-  const auto & object_points =
-    (armor.type == ArmorType::big) ? BIG_ARMOR_POINTS : SMALL_ARMOR_POINTS;
+  const auto & object_points = armor_points(armor.type);
 
   cv::Vec3d rvec, tvec;
   cv::solvePnP(
@@ -377,7 +381,6 @@ void Solver::optimize_yaw(Armor & armor, double yaw_hint) const
     }
   }
 
-  armor.yaw_raw = armor.ypr_in_world[0];
   armor.ypr_in_world[0] = best_yaw;
 }
 

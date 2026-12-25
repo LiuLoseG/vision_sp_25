@@ -50,7 +50,8 @@ inline BoardSpec load_board_spec(const YAML::Node & yaml)
 
 // 检测标定板，返回按行优先排列的角点/圆心坐标
 inline bool detect_board(
-  const cv::Mat & img, const BoardSpec & spec, std::vector<cv::Point2f> & centers)
+  const cv::Mat & img, const BoardSpec & spec, std::vector<cv::Point2f> & centers,
+  bool fast_check = true)
 {
   centers.clear();
   if (spec.type == "chessboard") {
@@ -60,7 +61,12 @@ inline bool detect_board(
     else
       gray = img;
 
-    const int flags = cv::CALIB_CB_ADAPTIVE_THRESH | cv::CALIB_CB_NORMALIZE_IMAGE;
+    // FAST_CHECK rejects frames that clearly do not contain a chessboard before
+    // running the expensive full detector. It preserves the full-resolution
+    // corner refinement on accepted frames.
+    const int flags =
+      cv::CALIB_CB_ADAPTIVE_THRESH | cv::CALIB_CB_NORMALIZE_IMAGE |
+      (fast_check ? cv::CALIB_CB_FAST_CHECK : 0);
     const bool found = cv::findChessboardCorners(gray, spec.pattern_size, centers, flags);
     if (found) {
       cv::cornerSubPix(

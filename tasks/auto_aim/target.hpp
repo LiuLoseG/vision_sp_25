@@ -22,7 +22,7 @@ public:
   ArmorType armor_type;
   ArmorPriority priority;
   bool jumped;
-  int last_id;  // debug only
+  int last_id = 0;  // Most recently matched armor index
 
   Target() = default;
   Target(

@@ -1,9 +1,11 @@
 #include <fmt/core.h>
 
 #include <atomic>
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <opencv2/opencv.hpp>
 #include <thread>
@@ -25,7 +27,84 @@ using namespace std::chrono_literals;
 
 const std::string keys =
   "{help h usage ? |                        | 输出命令行参数说明}"
-  "{@config-path   | configs/sentry.yaml | 位置参数，yaml配置文件路径 }";
+  "{@config-path   | configs/sentry.yaml | 位置参数，yaml配置文件路径 }"
+  "{no-control     | false             | 只观测和显示，不向云台发送控制帧 }";
+
+namespace
+{
+using Quad = std::vector<cv::Point2f>;
+
+cv::Point2f center(const Quad & q)
+{
+  return (q[0] + q[1] + q[2] + q[3]) * 0.25F;
+}
+
+// Preserve the detector's TL, TR, BR, BL correspondence. Reordering here
+// would mask an upside-down camera frame.
+double corner_rms(const Quad & a, const Quad & b)
+{
+  double sum = 0;
+  for (int i = 0; i < 4; ++i) {
+    const auto d = a[i] - b[i];
+    sum += d.dot(d);
+  }
+  return std::sqrt(sum / 4.0);
+}
+
+void draw_reprojection(
+  cv::Mat & img, const auto_aim::Solver & solver, const auto_aim::Target & target,
+  const std::list<auto_aim::Armor> & armors, const std::optional<Eigen::Vector4d> & aim,
+  bool debug, bool log_frame, int frame, const std::string & state)
+{
+  const auto project = [&](const Eigen::Vector4d & pose) {
+    return solver.reproject_armor(pose.head<3>(), pose[3], target.armor_type, target.name);
+  };
+  const auto poses = target.armor_xyza_list();
+  const auto id = target.last_id;
+  if (id < 0 || id >= static_cast<int>(poses.size())) return;
+  const auto tracked = project(poses[id]);
+  for (int i = 0; i < static_cast<int>(poses.size()); ++i) {
+    if (i != id) tools::draw_points(img, project(poses[i]), {255, 255, 0}, 1);
+  }
+  tools::draw_points(img, tracked, {0, 255, 0}, 3);
+  const auto predicted = aim ? project(*aim) : Quad{};
+
+  // One line per observation so metrics from different plates cannot mix.
+  int observation = 0;
+  for (const auto & armor : armors) {
+    if (armor.name != target.name || armor.type != target.armor_type || armor.points.size() != 4)
+      continue;
+    tools::draw_points(img, armor.points, {0, 255, 255}, 1);
+    if (!debug) continue;
+    const auto & object = auto_aim::Solver::armor_points(armor.type);
+    cv::Vec3d rvec, tvec;
+    if (!cv::solvePnP(object, armor.points, solver.camera_matrix(), solver.distort_coeffs(),
+                      rvec, tvec, false, cv::SOLVEPNP_IPPE) || !(tvec[2] > 0)) continue;
+    Quad fit;
+    cv::projectPoints(object, rvec, tvec, solver.camera_matrix(), solver.distort_coeffs(), fit);
+    for (const auto & pt : fit) tools::draw_point(img, pt, {255, 0, 255}, 2);
+    if (!log_frame) continue;
+    cv::Mat rotation;
+    cv::Rodrigues(rvec, rotation);
+    Eigen::Matrix3d camera_rotation;
+    cv::cv2eigen(rotation, camera_rotation);
+    const Eigen::Matrix3d world_rotation =
+      solver.R_gimbal2world() * solver.R_camera2gimbal() * camera_rotation;
+    const auto ypr = tools::eulers(world_rotation, 2, 1, 0);
+    const auto measured = center(armor.points);
+    const auto aim_error = predicted.empty() ? std::numeric_limits<double>::quiet_NaN()
+                                             : cv::norm(center(predicted) - measured);
+    tools::logger()->info(
+      "[ReprojDbg] id={} tracked center={:.1f}px aim center={:.1f}px tracked quad RMS={:.1f}px "
+      "full-PnP RMS={:.2f}px PnP-world-ypr=({:.3f},{:.3f},{:.3f})rad model-yaw={:.3f} "
+      "det=({:.0f},{:.0f}) frame={} observation={} state={}",
+      id, cv::norm(center(tracked) - measured), aim_error, corner_rms(tracked, armor.points),
+      corner_rms(fit, armor.points), ypr[0], ypr[1], ypr[2], poses[id][3], measured.x,
+      measured.y, frame, observation++, state);
+  }
+  if (!predicted.empty()) tools::draw_points(img, predicted, {0, 0, 255}, 1);
+}
+}  // namespace
 
 int main(int argc, char * argv[])
 {
@@ -39,23 +118,28 @@ int main(int argc, char * argv[])
     return 0;
   }
 
+  const bool no_control = cli.get<bool>("no-control");
+
+  if (!cli.check()) {
+    cli.printErrors();
+    return 1;
+  }
   io::Gimbal gimbal(config_path);
   io::Camera camera(config_path);
 
-  auto_aim::YOLO yolo(config_path, true);
+  auto_aim::YOLO yolo(config_path, false);
   auto_aim::Solver solver(config_path);
   auto_aim::Tracker tracker(config_path, solver);
   auto_aim::Planner planner(config_path);
 
-  // 精简窗口（去掉 OpenCV Qt 工具栏/状态栏），避免高 DPI 下窗口被撑大
-  const int win_flags =
-    cv::WINDOW_NORMAL | cv::WINDOW_GUI_NORMAL | cv::WINDOW_KEEPRATIO;
+  // Keep the images at sensor resolution even on a HiDPI Qt desktop.
+  setenv("QT_AUTO_SCREEN_SCALE_FACTOR", "0", 1);
+  setenv("QT_SCALE_FACTOR", "1", 1);
+  const int win_flags = cv::WINDOW_AUTOSIZE | cv::WINDOW_GUI_NORMAL;
   cv::namedWindow("detection", win_flags);
-  cv::resizeWindow("detection", 640, 512);
-  cv::moveWindow("detection", 40, 40);
   cv::namedWindow("reprojection", win_flags);
-  cv::resizeWindow("reprojection", 640, 512);
-  cv::moveWindow("reprojection", 720, 40);
+  cv::moveWindow("detection", 0, 40);
+  cv::moveWindow("reprojection", 1260, 40);
 
   tools::ThreadSafeQueue<std::optional<auto_aim::Target>, true> target_queue(1);
   target_queue.push(std::nullopt);
@@ -77,15 +161,18 @@ int main(int argc, char * argv[])
       auto gs = gimbal.state();
       auto plan = planner.plan(target, gs.bullet_speed);
 
-      gimbal.send(
-        plan.control, plan.fire, plan.yaw, plan.yaw_vel, plan.yaw_acc, plan.pitch, plan.pitch_vel,
-        plan.pitch_acc);
+      if (!no_control) {
+        gimbal.send(
+          plan.control, plan.fire, plan.yaw, plan.yaw_vel, plan.yaw_acc, plan.pitch, plan.pitch_vel,
+          plan.pitch_acc);
+      }
 
       if (plan.control != last_control) {
         if (plan.control) {
           tools::logger()->info(
-            "[AutoAim] 目标已确认，下发云台目标数据: yaw={:.3f} pitch={:.3f} fire={}", plan.yaw,
-            plan.pitch, plan.fire ? 1 : 0);
+            no_control ? "[AutoAim] 目标已确认（只观测）: yaw={:.3f} pitch={:.3f} fire={}"
+                       : "[AutoAim] 目标已确认，下发云台目标数据: yaw={:.3f} pitch={:.3f} fire={}",
+            plan.yaw, plan.pitch, plan.fire ? 1 : 0);
         } else {
           tools::logger()->info("[AutoAim] 无有效目标，停止下发控制 (mode=0)");
         }
@@ -150,13 +237,35 @@ int main(int argc, char * argv[])
   std::chrono::steady_clock::time_point t;
   std::string last_tracker_state = "lost";
   auto last_tracker_log = std::chrono::steady_clock::now() - 5s;
+  auto last_reprojection_log = std::chrono::steady_clock::now() - 2s;
 
+  const bool debug = std::getenv("SP_REPROJ_DEBUG") != nullptr;
+  int frame = 0, last_frame = 0;
+  double fps = 0.0;
+  auto last_update = std::chrono::steady_clock::now();
   while (!exiter.exit()) {
     camera.read(img, t);
     auto q = gimbal.q(t);
 
     solver.set_R_gimbal2world(q);
-    auto armors = yolo.detect(img);
+    auto armors = yolo.detect(img, ++frame);
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last_update >= 1s) {
+      fps = (frame - last_frame) / std::chrono::duration<double>(now - last_update).count();
+      last_frame = frame;
+      last_update = now;
+    }
+    const auto status = fmt::format("#{}  {:.1f} FPS{}", frame, fps, no_control ? "  OBSERVE" : "");
+    auto detection = img.clone();
+    tools::draw_text(detection, status, {12, 30}, {255, 255, 255}, 0.7);
+    for (const auto & armor : armors) {
+      tools::draw_points(detection, armor.points, {0, 255, 0});
+      const auto label = fmt::format(
+        "{:.2f} {} {} {}", armor.confidence, auto_aim::COLORS[armor.color],
+        auto_aim::ARMOR_NAMES[armor.name], auto_aim::ARMOR_TYPES[armor.type]);
+      tools::draw_text(detection, label, armor.center + cv::Point2f(0, -32), {0, 255, 0}, 0.7);
+    }
+    cv::imshow("detection", detection);
     auto targets = tracker.track(armors, t);
     const auto tracker_state = tracker.state();
     if (tracker_state != last_tracker_state) {
@@ -174,23 +283,16 @@ int main(int argc, char * argv[])
       target_queue.push(std::nullopt);
 
     if (!targets.empty()) {
-      auto target = targets.front();
-
-      // 当前帧target更新后
-      std::vector<Eigen::Vector4d> armor_xyza_list = target.armor_xyza_list();
-      for (const Eigen::Vector4d & xyza : armor_xyza_list) {
-        auto image_points =
-          solver.reproject_armor(xyza.head(3), xyza[3], target.armor_type, target.name);
-        tools::draw_points(img, image_points, {0, 255, 0});
-      }
-
-      Eigen::Vector4d aim_xyza = planner.debug_xyza;
-      auto image_points =
-        solver.reproject_armor(aim_xyza.head(3), aim_xyza[3], target.armor_type, target.name);
-      tools::draw_points(img, image_points, {0, 0, 255});
+      const bool log_frame = debug && now - last_reprojection_log >= 1s;
+      if (log_frame) last_reprojection_log = now;
+      draw_reprojection(img, solver, targets.front(), armors, planner.debug_xyza_snapshot(),
+                        debug, log_frame, frame, tracker_state);
     }
-
-    cv::resize(img, img, {}, 0.5, 0.5);  // 显示时缩小图片尺寸
+    tools::draw_text(img, status + "  " + tracker_state, {12, 30}, {255, 255, 255}, 0.7);
+    tools::draw_text(
+      img, std::string("green=tracked  yellow=detected  cyan=other model  red=prediction") +
+             (debug ? "  magenta=PnP corners" : ""),
+      {12, 60}, {255, 255, 255}, 0.65);
     cv::imshow("reprojection", img);
     auto key = cv::waitKey(1);
     if (key == 'q') break;
@@ -198,7 +300,7 @@ int main(int argc, char * argv[])
 
   quit = true;
   if (plan_thread.joinable()) plan_thread.join();
-  gimbal.send(false, false, 0, 0, 0, 0, 0, 0);
+  if (!no_control) gimbal.send(false, false, 0, 0, 0, 0, 0, 0);
 
   return 0;
 }

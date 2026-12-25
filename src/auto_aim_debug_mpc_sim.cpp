@@ -97,10 +97,11 @@ void draw_debug(
         solver.reproject_armor(xyza.head(3), xyza[3], target.armor_type, target.name);
       tools::draw_points(img, image_points, {0, 255, 0});
     }
-    const Eigen::Vector4d aim_xyza = planner.debug_xyza;
-    if (!aim_xyza.isZero()) {
+    const auto aim_xyza = planner.debug_xyza_snapshot();
+    if (aim_xyza) {
       const auto image_points =
-        solver.reproject_armor(aim_xyza.head(3), aim_xyza[3], target.armor_type, target.name);
+        solver.reproject_armor(
+          aim_xyza->head(3), (*aim_xyza)[3], target.armor_type, target.name);
       tools::draw_points(img, image_points, {0, 0, 255});
     }
   }

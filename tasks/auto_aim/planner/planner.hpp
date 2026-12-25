@@ -3,6 +3,7 @@
 
 #include <Eigen/Dense>
 #include <list>
+#include <mutex>
 #include <optional>
 
 #include "tasks/auto_aim/target.hpp"
@@ -34,13 +35,21 @@ struct Plan
 class Planner
 {
 public:
-  Eigen::Vector4d debug_xyza;
   Planner(const std::string & config_path);
+
+  // Planner runs on a worker thread while the debug window reads its aim point.
+  // Keep this snapshot synchronized so the reprojection overlay cannot observe a
+  // partially-written Eigen vector (or an uninitialized first-frame value).
+  std::optional<Eigen::Vector4d> debug_xyza_snapshot() const;
+  void clear_debug_xyza();
 
   Plan plan(Target target, double bullet_speed);
   Plan plan(std::optional<Target> target, double bullet_speed);
 
 private:
+  mutable std::mutex debug_mutex_;
+  std::optional<Eigen::Vector4d> debug_xyza_;
+  void set_debug_xyza(const Eigen::Vector4d & xyza);
   double yaw_offset_;
   double pitch_offset_;
   double fire_thresh_;

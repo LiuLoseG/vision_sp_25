@@ -39,6 +39,8 @@ public:
   // 返回四点重投影误差（像素），> 阈值说明初始化不可信。
   double solve_uvl(Armor & armor) const;
 
+  static const std::vector<cv::Point3f> & armor_points(ArmorType type);
+
   std::vector<cv::Point2f> reproject_armor(
     const Eigen::Vector3d & xyz_in_world, double yaw, ArmorType type, ArmorName name) const;
 

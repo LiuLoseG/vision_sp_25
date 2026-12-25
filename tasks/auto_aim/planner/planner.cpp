@@ -1,6 +1,7 @@
 #include "planner.hpp"
 
 #include <cmath>
+#include <algorithm>
 #include <limits>
 #include <vector>
 
@@ -26,6 +27,36 @@ Planner::Planner(const std::string & config_path)
 
   setup_yaw_solver(config_path);
   setup_pitch_solver(config_path);
+}
+
+std::optional<Eigen::Vector4d> Planner::debug_xyza_snapshot() const
+{
+  std::lock_guard<std::mutex> lock(debug_mutex_);
+  return debug_xyza_;
+}
+
+void Planner::set_debug_xyza(const Eigen::Vector4d & xyza)
+{
+  std::lock_guard<std::mutex> lock(debug_mutex_);
+  debug_xyza_ = xyza;
+}
+
+void Planner::clear_debug_xyza()
+{
+  std::lock_guard<std::mutex> lock(debug_mutex_);
+  debug_xyza_.reset();
+}
+
+static Eigen::Vector4d tracked_armor(const Target & target)
+{
+  const auto armor_xyza_list = target.armor_xyza_list();
+  if (armor_xyza_list.empty()) throw std::runtime_error("Target has no armor candidates");
+
+  // Tracker::last_id identifies the armor plate matched to the live detection.
+  // Choosing only by nearest range can select a hidden plate on the opposite side
+  // of the robot, producing a large, misleading red reprojection offset.
+  const auto id = std::clamp(target.last_id, 0, static_cast<int>(armor_xyza_list.size()) - 1);
+  return armor_xyza_list[id];
 }
 
 Plan Planner::plan(Target target, double bullet_speed)
@@ -63,14 +94,24 @@ Plan Planner::plan(Target target, double bullet_speed)
       center_mode_active_ = abs_w >= spin_center_speed_ * 0.75;
   }
   const bool center_mode = center_mode_active_;
+  Eigen::Vector4d debug_pose;
   double yaw0;
   Trajectory traj;
   Eigen::Vector2d armor_fire_aim(
     std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN());
   try {
     yaw0 = (center_mode ? aim_center(target, bullet_speed) : aim(target, bullet_speed))(0);
+    // The target here corresponds to HALF_HORIZON. Later samples are only
+    // trajectory references and must not overwrite the displayed pose.
+    if (center_mode) {
+      const auto x = target.ekf_x();
+      debug_pose << x[0], x[2], x[4], x[6];
+    } else {
+      debug_pose = tracked_armor(target);
+    }
     traj = get_trajectory(target, yaw0, bullet_speed, center_mode, &armor_fire_aim);
   } catch (const std::exception & e) {
+    clear_debug_xyza();
     tools::logger()->warn("Unsolvable target {:.2f}", bullet_speed);
     return {false};
   }
@@ -123,6 +164,7 @@ Plan Planner::plan(Target target, double bullet_speed)
         traj(0, fire_col) - yaw_solver_->solution->x(0, fire_col),
         traj(2, fire_col) - pitch_solver_->solution->x(0, fire_col)) < fire_thresh_;
   }
+  set_debug_xyza(debug_pose);
   return plan;
 }
 
@@ -130,6 +172,7 @@ Plan Planner::plan(std::optional<Target> target, double bullet_speed)
 {
   if (!target.has_value()) {
     center_mode_active_ = false;
+    clear_debug_xyza();
     return {false};
   }
 
@@ -193,19 +236,8 @@ void Planner::setup_pitch_solver(const std::string & config_path)
 
 Eigen::Matrix<double, 2, 1> Planner::aim(const Target & target, double bullet_speed)
 {
-  Eigen::Vector3d xyz;
-  double yaw;
-  auto min_dist = 1e10;
-
-  for (auto & xyza : target.armor_xyza_list()) {
-    auto dist = xyza.head<2>().norm();
-    if (dist < min_dist) {
-      min_dist = dist;
-      xyz = xyza.head<3>();
-      yaw = xyza[3];
-    }
-  }
-  debug_xyza = Eigen::Vector4d(xyz.x(), xyz.y(), xyz.z(), yaw);
+  const Eigen::Vector3d xyz = tracked_armor(target).head<3>();
+  const double min_dist = xyz.head<2>().norm();
 
   auto azim = std::atan2(xyz.y(), xyz.x());
   auto bullet_traj = tools::Trajectory(bullet_speed, min_dist, xyz.z());
@@ -245,10 +277,6 @@ Trajectory Planner::get_trajectory(
   for (int i = 0; i < HORIZON; i++) {
     if (aim_at_center && armor_aim_at_fire && i == HALF_HORIZON + 2) {
       *armor_aim_at_fire = aim(target, bullet_speed);
-      // 开火判定仍用最近装甲板的预测方位；调试红框则显示实际瞄准的旋转中心，
-      // 这样重投影窗口中红框稳定在旋转中心，而不是随装甲板移动让人误以为发散。
-      const auto & x = target.ekf_x();
-      debug_xyza = Eigen::Vector4d(x[0], x[2], x[4], x[6]);
     }
 
     target.predict(DT);
