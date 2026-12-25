@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iRAYPLE 相机内参标定与测试指南 | sp_vision_25</title>
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="iRAYPLE A3138CG000 相机内参标定、测试、参数调整与光圈/对焦等物理旋钮影响说明">
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f6f8fa;--panel:#fff;--text:#1f2328;--muted:#59636e;--border:#d0d7de;
+  --accent:#0969da;--accent-2:#8250df;--ok:#1a7f37;--warn:#9a6700;--danger:#cf222e;
+  --code-bg:#0d1117;--code-text:#e6edf3;--soft:#eef3f8;
+  --shadow:0 1px 2px rgba(31,35,40,.06),0 8px 24px rgba(31,35,40,.08);--radius:14px;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;--bg:#0d1117;--panel:#161b22;--text:#e6edf3;--muted:#9198a1;
+    --border:#30363d;--accent:#58a6ff;--accent-2:#bc8cff;--ok:#3fb950;--warn:#d29922;
+    --danger:#f85149;--code-bg:#010409;--code-text:#e6edf3;--soft:#1b2230;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;--bg:#0d1117;--panel:#161b22;--text:#e6edf3;--muted:#9198a1;
+  --border:#30363d;--accent:#58a6ff;--accent-2:#bc8cff;--ok:#3fb950;--warn:#d29922;
+  --danger:#f85149;--code-bg:#010409;--code-text:#e6edf3;--soft:#1b2230;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+}
+:root[data-theme="light"]{color-scheme:light}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:78px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;line-height:1.75;font-size:15.5px;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code,kbd,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+code{background:rgba(175,184,193,.2);padding:.12em .38em;border-radius:5px;font-size:.9em;overflow-wrap:break-word}
+pre{background:var(--code-bg);color:var(--code-text);border-radius:12px;padding:16px 18px;overflow:auto;font-size:13px;line-height:1.65;position:relative;border:1px solid rgba(255,255,255,.08)}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+.copy-btn{position:absolute;top:8px;right:8px;border:1px solid #30363d;background:#21262d;color:#c9d1d9;border-radius:7px;padding:3px 9px;font-size:11px;cursor:pointer;opacity:.75}
+.copy-btn:hover{opacity:1}
+.topbar{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:14px;justify-content:space-between;padding:10px 22px;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
+.brand{font-weight:700;letter-spacing:.2px;white-space:nowrap}
+.brand small{font-weight:400;color:var(--muted);margin-left:8px}
+.top-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:999px;padding:6px 12px;font-size:12.5px;cursor:pointer}
+.btn:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+.hero{background:radial-gradient(1100px 480px at 85% -10%,rgba(130,80,223,.38),transparent 60%),radial-gradient(900px 420px at 8% 0%,rgba(9,105,218,.38),transparent 60%),linear-gradient(135deg,#0b1220,#111a2e 55%,#0d1526);color:#f0f6fc;padding:52px 26px 44px;border-bottom:1px solid #243044}
+.hero-inner{max-width:1180px;margin:0 auto}
+.eyebrow{display:inline-block;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#9ecbff;border:1px solid rgba(158,203,255,.35);background:rgba(56,139,253,.12);padding:4px 10px;border-radius:999px;margin-bottom:14px}
+.hero h1{margin:0 0 10px;font-size:clamp(28px,4vw,42px);line-height:1.2}
+.hero p{margin:0;color:#c9d8ea;max-width:860px}
+.hero-badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.badge{font-size:12px;color:#d7e7ff;border:1px solid rgba(158,203,255,.35);background:rgba(255,255,255,.06);border-radius:999px;padding:4px 10px}
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:28px;max-width:1220px;margin:0 auto;padding:26px 22px 90px}
+.toc{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 100px);overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:16px 14px;box-shadow:var(--shadow);font-size:13.5px}
+.toc h2{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin:0 0 8px}
+.toc a{display:block;color:var(--muted);padding:5px 8px;border-radius:7px}
+.toc a:hover,.toc a.active{background:var(--soft);color:var(--accent);text-decoration:none}
+main{min-width:0}
+section.card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:24px 26px;margin-bottom:20px;box-shadow:var(--shadow)}
+h2.sec{margin:0 0 14px;font-size:23px;display:flex;gap:10px;align-items:baseline}
+h2.sec .num{font-size:13px;color:var(--accent);border:1px solid var(--border);border-radius:8px;padding:1px 8px;background:var(--soft)}
+h3{font-size:17px;margin:22px 0 8px}
+h4{font-size:15px;margin:16px 0 6px}
+p{margin:9px 0}
+ul,ol{margin:8px 0 10px;padding-left:22px}
+li{margin:4px 0}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.callout{border-left:4px solid var(--accent);background:var(--soft);border-radius:10px;padding:12px 14px;margin:14px 0}
+.callout.ok{border-left-color:var(--ok)}
+.callout.warn{border-left-color:var(--warn)}
+.callout.danger{border-left-color:var(--danger)}
+.callout .t{font-weight:700;margin-right:6px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.mini{border:1px solid var(--border);border-radius:12px;padding:14px 16px;background:var(--panel);min-width:0}
+.mini h4{margin:0 0 6px}
+.steps{counter-reset:s;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:14px 0}
+.step{position:relative;min-width:0;border:1px solid var(--border);border-radius:12px;padding:14px 16px 14px 52px;background:var(--panel)}
+.step:before{counter-increment:s;content:counter(s);position:absolute;left:14px;top:14px;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;background:var(--accent);color:#fff}
+.table-wrap{overflow:auto;margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:13.6px;min-width:620px}
+th,td{border:1px solid var(--border);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft);font-weight:650}
+tr:nth-child(even) td{background:color-mix(in srgb,var(--panel) 88%,var(--bg))}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13.8px;margin:10px 0}
+.kv dt{color:var(--muted);white-space:nowrap}
+.kv dd{margin:0}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--border);background:var(--soft);color:var(--muted)}
+.tag-ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,var(--border))}
+.tag-warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,var(--border))}
+.tag-danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,var(--border))}
+.flow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.flow span.box{border:1px solid var(--border);background:var(--soft);border-radius:9px;padding:5px 9px;font-size:13px}
+.flow span.arrow{color:var(--muted)}
+.checklist{list-style:none;padding-left:0}
+.checklist li{padding-left:28px;position:relative}
+.checklist li:before{content:"☐";position:absolute;left:4px;color:var(--accent);font-size:16px}
+footer{max-width:1220px;margin:0 auto;padding:0 22px 40px;color:var(--muted);font-size:13px}
+.footer-links{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}
+.series-bar{background:var(--panel);border-bottom:1px solid var(--border)}
+.series-inner{max-width:1220px;margin:0 auto;padding:8px 22px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px}
+.series-label{color:var(--muted);margin-right:2px;white-space:nowrap}
+.series-item{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--soft);border-radius:999px;padding:3px 10px;color:var(--muted);text-decoration:none}
+.series-item:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+.series-item.cur{background:color-mix(in srgb,var(--accent) 14%,var(--panel));border-color:var(--accent);color:var(--accent);font-weight:700}
+@media (max-width:980px){
+  .layout{grid-template-columns:1fr}
+  .toc{position:static;max-height:none;order:0;display:flex;flex-wrap:wrap;gap:6px;padding:12px 14px}
+  .toc h2{width:100%;margin:0 2px 4px}
+  .toc a{display:inline-block;padding:4px 9px;border:1px solid var(--border);border-radius:999px;font-size:12.5px}
+  main{order:1}.grid2{grid-template-columns:minmax(0,1fr)}.brand small{display:none}
+}
+@media print{
+  .topbar,.toc,.series-bar,.copy-btn{display:none!important}
+  .layout{display:block;max-width:none;padding:0}
+  body{background:#fff;color:#000;font-size:12px}
+  section.card{box-shadow:none;border:1px solid #ccc;break-inside:avoid}
+  pre{background:#f5f5f5;color:#111;border:1px solid #ddd}
+  .hero{background:#fff;color:#000;border-bottom:1px solid #ccc;padding:20px 0}
+  .hero p,.badge,.eyebrow{color:#333;border-color:#bbb;background:none}
+}
+.scroll-progress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,var(--accent),var(--accent-2));z-index:60;transition:width .08s linear}
+.hero-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.hero-links a{color:#e8f2ff;border:1px solid rgba(158,203,255,.4);background:rgba(255,255,255,.08);border-radius:999px;padding:5px 12px;font-size:13px}
+.hero-links a:hover{text-decoration:none;background:rgba(255,255,255,.18)}
+.diagram{border:1px solid var(--border);border-radius:12px;background:var(--soft);padding:12px;margin:14px 0;overflow:auto}
+.diagram svg{width:100%;height:auto;min-width:640px;display:block}
+.diagram .bx{fill:var(--panel);stroke:var(--border);stroke-width:1.5}
+.diagram .ln{stroke:var(--accent);stroke-width:2;fill:none}
+.diagram .ln2{stroke:var(--accent-2);stroke-width:2;fill:none}
+.diagram .tx{fill:var(--text);font-size:12px;font-weight:600}
+.diagram .mu{fill:var(--muted);font-size:11px}
+.recal{border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin:14px 0;background:var(--panel)}
+.recal label{font-weight:650;display:block;margin-bottom:8px}
+.recal select{width:100%;max-width:460px;padding:8px 10px;border-radius:9px;border:1px solid var(--border);background:var(--soft);color:var(--text);font-size:14px}
+.recal .out{margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--soft);border-left:4px solid var(--accent);font-size:14px}
+.backtop{position:fixed;right:18px;bottom:18px;z-index:40;width:40px;height:40px;border-radius:50%;border:1px solid var(--border);background:var(--panel);color:var(--text);box-shadow:var(--shadow);cursor:pointer;font-size:18px;display:none;align-items:center;justify-content:center}
+.backtop:hover{border-color:var(--accent);color:var(--accent)}
+@media print{.scroll-progress,.backtop{display:none!important}}
+</style>
+</head>
+<body>
+<div class="scroll-progress" id="scrollProgress"></div>
+<header class="topbar">
+  <div class="brand">sp_vision_25 · 标定手册 <small>1/5 · 内参篇</small></div>
+  <div class="top-actions">
+    <a class="btn" href="2.irayple_extrinsics_calibration.html">2. 外参标定 →</a>
+    <a class="btn" href="auto_aim_from_zero.html">完整自瞄指南</a>
+    <button class="btn" id="printBtn" type="button">打印 / PDF</button>
+    <button class="btn" id="themeBtn" type="button">切换主题</button>
+  </div>
+</header>
+
+<nav class="series-bar" aria-label="系列阅读顺序">
+  <div class="series-inner">
+    <span class="series-label">阅读顺序</span>
+    <a class="series-item cur" href="1.irayple_intrinsics_calibration.html" aria-current="page"><b>1.</b> 内参标定</a>
+    <a class="series-item" href="2.irayple_extrinsics_calibration.html"><b>2.</b> 外参标定</a>
+    <a class="series-item" href="3.irayple_runtime_validation.html"><b>3.</b> 实车验证</a>
+    <a class="series-item" href="4.irayple_auto_aim_runtime.html"><b>4.</b> 启动联调</a>
+    <a class="series-item" href="5.irayple_aim_tuning.html"><b>5.</b> 调参仿真</a>
+  </div>
+</nav>
+
+<div class="hero">
+  <div class="hero-inner">
+    <span class="eyebrow">Intrinsics · iRAYPLE A3138CG000</span>
+    <h1>相机内参标定与测试指南</h1>
+    <p>从物理意义、采集操作、离线标定、结果验收、参数调整，到“转光圈/对焦环后要不要重标”，一文说明 iRAYPLE 相机内参该怎么标、怎么用、怎么改。</p>
+    <div class="hero-badges">
+      <span class="badge">棋盘格 11×8 / 30 mm</span>
+      <span class="badge">当前平均重投影 0.3363 px</span>
+      <span class="badge">工具：capture_irayple · calibrate_irayple</span>
+      <span class="badge">更新：2026-12-23</span>
+    </div>
+    <div class="hero-links">
+      <a href="#cli-flow">⚡ 命令行完整流程</a>
+      <a href="#test">✅ 测试与验证</a>
+      <a href="#knobs">🔧 光圈/对焦要重标吗</a>
+      <a href="#code-guide">🧩 标定代码与二次修改</a>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <nav class="toc" aria-label="目录">
+    <h2>目录</h2>
+    <a href="#overview">一、内参解决什么问题</a>
+    <a href="#current">二、本车当前内参</a>
+    <a href="#prepare">三、标定前准备</a>
+    <a href="#capture">四、操作步骤：采图</a>
+    <a href="#calibrate">五、执行内参标定</a>
+    <a href="#test">六、测试与验证</a>
+    <a href="#tuning">七、参数怎么调</a>
+    <a href="#knobs">八、光圈/对焦旋钮要重标吗</a>
+    <a href="#faq">九、常见问题排查</a>
+    <a href="#checklist">十、验收清单</a>
+    <a href="#cli-flow">附录 A · 命令行完整流程</a>
+    <a href="#code-guide">附录 B · 代码导读与修改</a>
+  </nav>
+
+  <main>
+    <section class="card" id="overview">
+      <h2 class="sec"><span class="num">一、</span>内参解决什么问题</h2>
+      <p>相机内参描述的是<b>镜头 + 传感器自身</b>的成像几何，与相机装在云台哪里、云台怎么转都没有关系。它把图像像素坐标和相机坐标系下的 3D 方向对应起来。</p>
+
+      <div class="diagram" role="img" aria-label="内参把图像像素映射为相机射线">
+        <svg viewBox="0 0 760 190" xmlns="http://www.w3.org/2000/svg">
+          <defs><marker id="ar" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#58a6ff"/></marker></defs>
+          <rect class="bx" x="20" y="50" width="150" height="72" rx="10"/>
+          <text class="tx" x="95" y="80" text-anchor="middle">图像像素 (u, v)</text>
+          <text class="mu" x="95" y="101" text-anchor="middle">镜头畸变 + K 矩阵</text>
+          <line class="ln" x1="175" y1="86" x2="230" y2="86" marker-end="url(#ar)"/>
+          <rect class="bx" x="235" y="40" width="190" height="92" rx="10"/>
+          <text class="tx" x="330" y="67" text-anchor="middle">内参：fx, fy, cx, cy</text>
+          <text class="mu" x="330" y="87" text-anchor="middle">k1, k2, p1, p2, k3</text>
+          <text class="mu" x="330" y="108" text-anchor="middle">去畸变 → 归一化坐标</text>
+          <line class="ln" x1="430" y1="86" x2="485" y2="86" marker-end="url(#ar)"/>
+          <rect class="bx" x="490" y="50" width="250" height="72" rx="10"/>
+          <text class="tx" x="615" y="80" text-anchor="middle">相机系射线 / 3D 方向</text>
+          <text class="mu" x="615" y="101" text-anchor="middle">PnP · UVL · reproject_armor 共用</text>
+          <text class="mu" x="380" y="166" text-anchor="middle">只描述镜头 + 传感器自身；与相机装在云台哪里、云台怎么转无关</text>
+        </svg>
+      </div>
+
+      <h3>针孔模型 + 畸变模型</h3>
+      <p>对于相机系下的一点 <code>P_c = (X, Y, Z)</code>（Z 向前），去畸变后的归一化坐标：</p>
+      <pre><code>x = X / Z        y = Y / Z
+r² = x² + y²
+
+# 径向 + 切向畸变（OpenCV 5 参数：k1, k2, p1, p2, k3）
+x_d = x(1 + k1·r² + k2·r⁴ + k3·r⁶) + 2·p1·x·y + p2·(r² + 2x²)
+y_d = y(1 + k1·r² + k2·r⁴ + k3·r⁶) + p1·(r² + 2y²) + 2·p2·x·y
+
+u = fx · x_d + cx
+v = fy · y_d + cy</code></pre>
+      <p>需要标定的量就是：</p>
+      <ul>
+        <li><code>fx, fy</code>：水平/垂直方向焦距（像素单位），决定“一个像素对应多大角度”；</li>
+        <li><code>cx, cy</code>：主点（光轴与成像平面交点），正常在图像中心附近；</li>
+        <li><code>k1, k2, p1, p2, k3</code>：镜头畸变系数。</li>
+      </ul>
+
+      <div class="callout">
+        <span class="t">延伸阅读</span>想系统理解「世界坐标 → 相机坐标 → 透视投影 → 归一化平面 → 像素」的针孔相机模型推导，可参考知乎专栏：
+        <a href="https://zhuanlan.zhihu.com/p/692565077" target="_blank" rel="noopener noreferrer">透视投影：针孔相机模型</a>。
+      </div>
+
+      <h3>在自瞄链路里的作用</h3>
+      <ul>
+        <li><b>PnP 链路</b>：<code>Solver::solve()</code> 用 <code>solvePnP</code> 从装甲四角求 3D 位姿，内参错了距离和角度都会有系统偏差；</li>
+        <li><b>UVL 链路</b>：<code>Solver::solve_uvl()</code> 用灯条像素长度反解距离 <code>d0 = fy · L / l_px</code>，并投影预测灯条，焦距直接决定测距；</li>
+        <li><b>重投影 / 调试窗口</b>：<code>reproject_armor()</code> 把世界坐标框画回图像，绿框是否贴合装甲依赖内参；</li>
+        <li><b>标定链路本身</b>：外参标定（手眼/robotworld）也读取这里的 <code>camera_matrix / distort_coeffs</code>，内参不准会污染外参。</li>
+      </ul>
+
+      <div class="callout danger">
+        <span class="t">历史教训</span>本车最初使用占位内参时，UVL 初始化四点误差约 <b>35 px</b>，会被 Tracker 的 8 px 门限直接拒绝，表现为“识别到目标但不下发控制”；换成实测内参（平均重投影 0.3363 px）后，2 m 处 UVL 初始化四点误差约 4 px，正常锁定。
+      </div>
+
+      <h3>内参不能解决什么</h3>
+      <ul>
+        <li>相机相对云台/枪管的安装位置与角度 → 属于<b>外参</b>，见 <a href="2.irayple_extrinsics_calibration.html">外参标定与测试指南</a>；</li>
+        <li>枪管零位、弹着点偏差 → 用 <code>yaw_offset</code> / <code>pitch_offset</code> 实弹调；</li>
+        <li>IMU 安装方向 → <code>R_gimbal2imubody</code>；</li>
+        <li>相机曝光/增益等成像亮度问题 → 相机参数，不是内参。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="current">
+      <h2 class="sec"><span class="num">二、</span>本车当前内参（参考基准）</h2>
+      <p>下面数值是 2026-12-22 在本车 iRAYPLE A3138CG000（序列号 <code>DG00851DAK00052</code>）上实测标定的结果，可作为格式与数量级的参考；<b>换车、换镜头、动对焦/变焦后不要照抄，必须重新标定</b>。</p>
+      <div class="kv">
+        <dt>相机</dt><dd>iRAYPLE A3138CG000，1280×1024 BayerRG8，相机 IP <code>192.168.31.88</code></dd>
+        <dt>标定板</dt><dd>DFVision 棋盘格 Q12-400-30，11×8 个内角点（12×9 格），方格边长 30 mm</dd>
+        <dt>采集设置</dt><dd>标定配置 <code>exposure_ms: 20</code>、<code>gain: 3</code>、<code>frame_rate: 30</code>（运行配置为 10 ms / 92 fps）</dd>
+        <dt>采集数量</dt><dd>18 张（全部有效）</dd>
+        <dt>重投影误差</dt><dd>平均 <b>0.3363 px</b>；换位复核 0.391 px 平均 / 0.966 px 最大 @ 2.03 m</dd>
+      </div>
+      <pre><code># configs/calibration_irayple.yaml 与 configs/irayple_mpc.yaml 中应保持一致
+camera_matrix: [2086.68221482, 0, 655.011219674, 0, 2086.48582512, 531.283888459, 0, 0, 1]
+distort_coeffs: [-0.0820871181787, 0.39117141916, 8.43631632788e-06, 0.000252767348275, 0]</code></pre>
+      <p class="small muted">格式：<code>camera_matrix</code> 是 3×3 行优先的 9 个数；<code>distort_coeffs</code> 是 5 个数（k1, k2, p1, p2, k3）。<code>cx≈655, cy≈531</code> 对应 1280×1024 的中心 <code>(640, 512)</code> 附近；<code>fx≈fy≈2086</code>，符合镜头参数。</p>
+    </section>
+
+    <section class="card" id="prepare">
+      <h2 class="sec"><span class="num">三、</span>标定前准备</h2>
+      <div class="grid2">
+        <div class="mini">
+          <h4>硬件与连接</h4>
+          <ul>
+            <li>只标内参时不需要接 MC02，采集命令加 <code>--no-gimbal=true</code>；</li>
+            <li>确认相机网口连通（本车网卡 <code>enx00e04c424d98</code>，相机 IP <code>192.168.31.88</code>）：<br><code>ping -c 1 192.168.31.88</code></li>
+            <li>同一时刻只能有一个进程打开相机；先停掉自瞄等占用相机的程序。</li>
+          </ul>
+        </div>
+        <div class="mini">
+          <h4>标定板</h4>
+          <ul>
+            <li>使用平整、无弯曲的棋盘格板，本车是 <b>11×8 内角点、30 mm 方格</b>；</li>
+            <li><code>pattern_cols</code>/<code>pattern_rows</code> 填的是<b>内角点数</b>，不是方格数（12×9 格 → 11×8 内角点）；</li>
+            <li><code>square_size_mm</code> 只影响外参平移的绝对尺度，内参重投影本身与尺寸无关，但请仍按实物填写，避免与外参混淆。</li>
+          </ul>
+        </div>
+        <div class="mini">
+          <h4>成像与镜头</h4>
+          <ul>
+            <li>画面亮度适中：棋盘格黑白分明、不过曝、不欠曝；</li>
+            <li>标定前先调好焦距/光圈，并把镜头锁紧环拧紧（避免标定途中变化）；</li>
+            <li>避免运动模糊：相机/云台固定，标定板移动到位后停稳再采图；</li>
+            <li>标定配置默认 20 ms / 3 dB / 30 fps；太暗可加曝光/增益，但不能因过曝丢失棋盘格角点。</li>
+          </ul>
+        </div>
+        <div class="mini">
+          <h4>编译工具</h4>
+          <pre><code>cd /home/liu/vision_sp_25
+cmake --build build --target capture_irayple calibrate_irayple -j8</code></pre>
+        </div>
+      </div>
+      <div class="callout">
+        <span class="t">提示</span>仓库里已不再保留旧标定图片（<code>assets/img_irayple_calib/</code> 等已清理），下方命令会重新创建输出目录；每次重新标定建议用干净目录或先清空旧图，避免新旧数据混在一起，方法见下方「清理旧标定留下的图片」。
+      </div>
+
+      <h3>清理旧标定留下的图片</h3>
+      <p>标定图片保存在采集程序 <code>--output-folder</code> 指定的目录里（默认值如下）。重新标定前建议删掉旧图，尤其是上次镜头状态（对焦/光圈）不同或混有坏图的情况：</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>来源 / 用途</th><th>默认目录</th><th>文件命名</th></tr></thead>
+          <tbody>
+            <tr><td><code>capture_irayple</code> 内参采集</td><td><code>assets/img_irayple_calib/</code></td><td><code>1.jpg</code>…<code>N.jpg</code>（接云台或手动模式另有 <code>i.txt</code> 四元数 wxyz）</td></tr>
+            <tr><td><code>capture_handeye_irayple</code> 手眼外参采集</td><td><code>assets/img_irayple_handeye/</code></td><td><code>1.jpg</code> + <code>1.txt</code>…（四元数 wxyz）</td></tr>
+            <tr><td><code>capture</code> 旧标定采集（Hikrobot，历史遗留）</td><td><code>assets/img_with_q/</code></td><td><code>0.jpg</code> + <code>0.txt</code>…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <pre><code>cd /home/liu/vision_sp_25
+# 清空采集目录（目录保留）
+rm -rf assets/img_irayple_calib/* assets/img_irayple_handeye/* assets/img_with_q/*
+# 或连目录一起删（采集程序启动时会自动重建）
+rm -rf assets/img_irayple_calib assets/img_irayple_handeye
+# 查看仓库里还残留哪些图片
+find . -path ./build -prune -o -type f -name "*.jpg" -print</code></pre>
+      <ul>
+        <li>删除图片<b>不影响</b>已写入 <code>configs/calibration_irayple.yaml</code> 与 <code>configs/irayple_mpc.yaml</code> 的标定参数（内参/外参都在 YAML 里）；只有之后要<b>重新标定</b>时才需重新采图；</li>
+        <li>采集时若用了自定义 <code>--output-folder</code>，删对应目录即可；</li>
+        <li>不要误删 <code>assets/standard_fanblade.jpg</code>：那是打符用的模板图，不是标定图片，不要用 <code>assets/*.jpg</code> 之类的通配删除；</li>
+        <li>调试写在 <code>/tmp/</code> 的临时文件（如 <code>/tmp/calib_preview.jpg</code>、<code>/tmp/calibration_*.yaml</code>、<code>/tmp/grid_test.jpg</code>）可一并删除；</li>
+        <li>标定程序按 <code>1.jpg, 2.jpg, …</code> 顺序读取，遇到第一个不存在的编号就停止；若只删坏图，请把后面的图片重命名补上缺口（如删掉 <code>7.jpg</code> 后把 <code>8.jpg→7.jpg</code>…），否则缺口之后的图不会被读入。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="capture">
+      <h2 class="sec"><span class="num">四、</span>操作步骤：采集标定图片</h2>
+      <p>核心工具是 <code>capture_irayple</code>。它会实时识别标定板，保存 <code>i.jpg</code>（只标内参时不需要四元数 txt）。</p>
+
+      <div class="steps">
+        <div class="step">
+          <b>准备输出目录</b>
+          <pre><code>cd /home/liu/vision_sp_25
+rm -rf assets/img_irayple_calib
+mkdir -p assets/img_irayple_calib</code></pre>
+        </div>
+        <div class="step">
+          <b>手动采图（推荐先熟悉画面）</b>
+          <pre><code>./build/capture_irayple \
+  --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_calib \
+  --no-gimbal=true</code></pre>
+          <ul>
+            <li>窗口内按 <code>s</code> 保存当前帧（只有识别到完整标定板、并且板足够大时才会保存）；</li>
+            <li>按 <code>q</code> 或 <code>Esc</code> 退出；</li>
+            <li>只想看画面时可加 <code>--preview-path=/tmp/calib_preview.jpg</code> 周期写预览图，或使用 <code>--no-display=true</code>（配合自动模式）。</li>
+          </ul>
+        </div>
+        <div class="step">
+          <b>自动采图（高效，推荐正式标定使用）</b>
+          <pre><code>./build/capture_irayple \
+  --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_calib \
+  --no-gimbal=true --auto-capture=true --max-images=20 \
+  --interval=800 --min-move=12.0</code></pre>
+          <ul>
+            <li><code>--max-images=20</code>：采够 20 张自动退出（0 表示不自动退出）；</li>
+            <li><code>--interval=800</code>：两次保存最小间隔 800 ms；</li>
+            <li><code>--min-move=12.0</code>：相对上一张，角点平均位移至少 12 px 才认为“姿态变了”；</li>
+            <li>日志/窗口显示 <code>标定板在画面中太小，请靠近一些</code> 时，把板靠近相机或在配置里调大采集帧率/曝光后重试；</li>
+            <li>OpenCV CommandLineParser 只接受 <code>--key=value</code> 形式，不要写成 <code>--config-path path</code>。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>采图姿态要求（决定标定精度）</h3>
+      <ul>
+        <li><b>数量</b>：15~30 张，推荐 18~25 张；只要有一张坏图都可能拉高误差；</li>
+        <li><b>角度</b>：标定板绕水平/垂直轴倾斜 ±30°~45°，左右/上下/前后都要有，不能全是正对；</li>
+        <li><b>位置</b>：板中心覆盖画面中心、四角、四边；板不能出画面、不能被截掉角点；</li>
+        <li><b>距离</b>：近/中/远各拍几张，棋盘格在画面中占比大约 1/4 ~ 2/3；</li>
+        <li><b>质量</b>：对焦清晰、无运动模糊、无强反光、无过曝；</li>
+        <li><b>旋转</b>：还要包含棋盘格平面内旋转（roll）不同的样本，避免 fx/fy 相关性退化。</li>
+      </ul>
+      <div class="callout warn">
+        <span class="t">注意</span>不要在采图过程中转动相机镜头上的对焦/变焦环；如果动了，本次所有图片作废，重新从第一步开始。只轻微调整光圈一般可接受，但最稳妥是先固定光圈/对焦再采图。
+      </div>
+    </section>
+
+    <section class="card" id="calibrate">
+      <h2 class="sec"><span class="num">五、</span>执行内参标定</h2>
+      <pre><code>./build/calibrate_irayple \
+  --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_calib \
+  --mode=intrinsics</code></pre>
+      <p>可选加 <code>--show=true</code>，逐张显示标定板角点识别结果（需要图形界面，适合排查坏图）。</p>
+
+      <h3>输出怎么读</h3>
+      <ul>
+        <li><b>输入目录与标定板</b>：确认是 <code>chessboard 11x8</code>，与实际一致；</li>
+        <li><b>有效图片数 / 总数</b>：被跳过的图片日志会给出原因（读图失败 / 未识别到标定板）；</li>
+        <li><b>平均重投影误差</b>：
+          <ul>
+            <li><span class="pill tag-ok">&lt; 0.5 px</span> 精度良好，推荐；</li>
+            <li><span class="pill tag-warn">0.5 ~ 1 px</span> 一般可用，但建议优化采集后重标；</li>
+            <li><span class="pill tag-danger">&gt; 1 px</span> 不要直接用，检查模糊图/错图/标定板规格后重新采集；</li>
+          </ul>
+        </li>
+        <li><b>误差最大的 5 张</b>：如果某几张明显偏大，删除对应 <code>i.jpg</code> 后重跑标定；</li>
+        <li><b>结果块</b>：程序会直接打印可复制的 <code>camera_matrix</code> 和 <code>distort_coeffs</code>，并附带重投影误差注释。</li>
+      </ul>
+
+      <h3>把结果写入配置</h3>
+      <p>将输出中的两行分别替换到下面两个文件的同名键（<b>两处必须一致</b>）：</p>
+      <ul>
+        <li><code>configs/calibration_irayple.yaml</code>（供标定/测试工具使用）；</li>
+        <li><code>configs/irayple_mpc.yaml</code>（供自瞄运行时使用）。</li>
+      </ul>
+      <p>修改 YAML 不需要重新编译；如果自瞄正在运行，改完需重启进程生效。</p>
+
+      <h3>数值合理性快速检查</h3>
+      <ul>
+        <li><code>fx</code> 与 <code>fy</code> 应接近（一般差 1% 以内）；</li>
+        <li><code>cx</code> 应接近图像宽度一半（1280×1024 → 640），<code>cy</code> 接近 512；本车为 655.0 / 531.3，合理；</li>
+        <li><code>fx / fy</code> 与镜头视场角匹配：过大/过小可能是标定板规格（内角点数量或板大小）填错；</li>
+        <li>畸变系数数量级合理即可（本车 k1=-0.082，k2=0.391）；没有固定标准，结合重投影误差判断；</li>
+        <li>视角随机移动后重标，<code>fx/fy/cx/cy</code> 变化应在几个像素/千分之几以内；差异大说明采集姿态覆盖不足或有坏图。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="test">
+      <h2 class="sec"><span class="num">六、</span>测试与验证</h2>
+      <p>说明：仓库早期的独立测试程序 <code>calib_test_irayple</code> 和检查脚本已清理；现在用 <code>calibrate_irayple</code> 自身的重投影统计 + 实车 <code>auto_aim_debug_mpc</code> 重投影窗口完成验收即可。</p>
+
+      <h3>1) 离线重投影验证</h3>
+      <ul>
+        <li>重新执行一次 <code>--mode=intrinsics</code>，确认平均误差与每张误差；</li>
+        <li>最好另采一个“验证集”目录（不同位置/距离的 5~10 张），用同一结果检查：把新目录传给 <code>calibrate_irayple --mode=intrinsics</code> 会重新标定；也可对比重新标定结果的一致性。实测本车换位复核平均 0.391 px、最大 0.966 px @ 2.03 m，说明内参稳定；</li>
+        <li>打开 <code>--show=true</code> 目视检查角点是否贴合棋盘格内角。</li>
+      </ul>
+
+      <h3>2) 实车重投影窗口验证</h3>
+      <pre><code># 先停掉正在运行的自瞄/其它相机程序
+pkill -INT -f 'build/auto_aim_debug_mpc' 2>/dev/null || true
+pkill -INT -f 'build/standard_mpc' 2>/dev/null || true
+
+# 启动调试版（正式配置，含云台控制！确保安全）
+./build/auto_aim_debug_mpc configs/irayple_mpc.yaml</code></pre>
+      <ul>
+        <li>把装甲板放在云台前方约 2 m，观察 <code>reprojection</code> 窗口：绿色框应能贴在装甲板的四个角上，不应整体缩放/偏移；</li>
+        <li>目标距离读数与卷尺量出的距离应大致吻合（差异主要来自外参/安装偏移，见外参文档）；</li>
+        <li>当前正式配置 <code>observation: pnp</code>，日志显示 <code>[Tracker] 观测模型: PnP</code>；如果临时切换成 <code>observation: uvl</code>，可看日志里的 <code>[Solver] UVL 初始化: d=... 四点误差=...px</code>，2 m 左右应在 4 px 量级，超过 8 px 或频繁“UVL 初始化质量不足”说明内参/角点/外参有问题（UVL 对单板自转不如 PnP 稳，当前正式仍用 PnP）；</li>
+        <li>内参错误时：框会与装甲成比例地缩放偏移、PnP 距离偏差大、UVL 灯条反解距离偏差大。注意外参错误也会导致框偏移，需结合内参重投影误差与外参文档区分。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="tuning">
+      <h2 class="sec"><span class="num">七、</span>相关参数怎么调</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>文件 / 参数</th><th>作用</th><th>怎么调 / 注意</th></tr></thead>
+          <tbody>
+            <tr><td><code>configs/calibration_irayple.yaml</code><br><code>pattern_type</code></td><td>标定板类型</td><td>棋盘格填 <code>chessboard</code>；圆点板填 <code>circles</code>。本车是棋盘格，不要选错，否则识别不到。</td></tr>
+            <tr><td><code>pattern_cols</code> / <code>pattern_rows</code></td><td>内角点数</td><td>棋盘格 11×8 内角点填 <code>11</code> / <code>8</code>（不是 12×9 方格）。填错会导致全部识别失败或重投影误差极大。</td></tr>
+            <tr><td><code>square_size_mm</code></td><td>方格边长（mm）</td><td>本车 30 mm（DFVision Q12-400-30）。内参重投影对这个值不敏感，但外参平移会按比例缩放，必须与实物一致。</td></tr>
+            <tr><td><code>center_distance_mm</code></td><td>圆点板间距</td><td>只在使用 <code>pattern_type: circles</code> 时有效；本车棋盘格忽略。</td></tr>
+            <tr><td><code>grid_height</code>/<code>grid_num</code>/<code>grid_size</code>/<code>delay</code></td><td>旧 grid 叠加测试参数</td><td>对应测试程序已从仓库移除，这几项仅为兼容旧配置保留，当前流程可忽略。</td></tr>
+            <tr><td><code>exposure_ms</code> / <code>gain</code> / <code>frame_rate</code>（标定文件）</td><td>标定采集亮度与帧率</td><td>标定板偏暗可提高曝光/增益；过曝则降低。标定静物可用 30 fps + 20 ms。内参不由曝光决定，但过曝/模糊会破坏角点。</td></tr>
+            <tr><td><code>serial</code> / <code>camera_name</code></td><td>指定相机</td><td>多相机时按序列号选择；本车 <code>DG00851DAK00052</code>。换相机需更新序列号并重标。</td></tr>
+            <tr><td><code>capture_irayple</code> 的 <code>--max-images</code>/<code>--interval</code>/<code>--min-move</code></td><td>自动采集策略</td><td>采不够/重复可以增大 <code>--min-move</code>（如 15~20）或增大 <code>--interval</code>；总采不到提示“标定板太小”则靠近一些或增加曝光。</td></tr>
+            <tr><td><code>configs/irayple_mpc.yaml</code><br><code>camera_matrix</code> / <code>distort_coeffs</code></td><td>运行时内参</td><td>复制 calibrate 输出，保持与 calibration 文件一致；改完重启自瞄。</td></tr>
+            <tr><td><code>exposure_ms</code> / <code>gain</code> / <code>frame_rate</code>（运行文件）</td><td>自瞄曝光/增益/帧率</td><td>当前 10 ms / 3 dB / 92 fps：赛场上高帧率优先；画面暗可加增益或补光，但曝光不要超过帧周期（10.8 ms）；这些参数与内参无关。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="knobs">
+      <h2 class="sec"><span class="num">八、</span>转动光圈、对焦等物理旋钮，要不要重新标定？</h2>
+      <div class="callout ok">
+        <span class="t">直接结论</span><b>只转光圈（f 值）</b>：通常<b>不需要</b>重新标定内参，也<b>不需要</b>重标外参；只需重新调曝光/增益、检查画面清晰度。若转动前后对焦环没动，整机几何关系没有改变。<br>
+        <b>动了</b>对焦环/变焦环/镜头/相机支架：内参通常需要重标；外参是否重标取决于<b>相机本体相对云台/IMU 的机械位置</b>有没有动。
+      </div>
+
+      <div class="recal">
+        <label for="changeSel">交互式自查：你改动了什么？</label>
+        <select id="changeSel">
+          <option value="aperture">只转光圈环（f-number）</option>
+          <option value="focus">转动对焦环（focus）</option>
+          <option value="zoom">转动变焦环（zoom，变焦镜头）</option>
+          <option value="lens">拆/换镜头或相机</option>
+          <option value="mount">动相机支架 / 固定螺丝</option>
+          <option value="imu">动 IMU / 换 MC02 / 改云台结构</option>
+          <option value="resolution">改分辨率 / ROI / binning</option>
+          <option value="software">只改软件曝光 / 增益 / 帧率</option>
+        </select>
+        <div class="out" id="changeOut"></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>你动了什么</th><th>内参要重标？</th><th>外参要重标？</th><th>说明 / 额外操作</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><b>光圈环</b>（f-number，仅改变通光孔径）</td>
+              <td><span class="pill tag-ok">一般不需要</span></td>
+              <td><span class="pill tag-ok">不需要</span></td>
+              <td>光圈影响亮度、景深和轻微像差；不改变相机/云台的相对位置和安装角度。转完要重调 <code>exposure_ms</code>/<code>gain</code> 保持原亮度；大光圈景深浅，必须确认目标/棋盘格仍清晰；小光圈过暗或衍射会降低角点精度。若对精度要求很严或发现畸变/清晰度明显变化，可重标内参验证，但不是必须。</td>
+            </tr>
+            <tr>
+              <td><b>对焦环</b>（focus）</td>
+              <td><span class="pill tag-warn">需要重标</span></td>
+              <td><span class="pill tag-ok">一般不需要</span></td>
+              <td>对焦会改变镜头组位置，存在 focus breathing：有效焦距、主点、畸变都会微变，直接影响重投影和 PnP 深度。调好对焦并锁紧后重新采图标定内参；相机没离位，外参通常不变，但若拧对焦环时碰动了镜头/支架，需要复测外参。</td>
+            </tr>
+            <tr>
+              <td><b>变焦环</b>（zoom，若为变焦镜头）</td>
+              <td><span class="pill tag-danger">必须重标</span></td>
+              <td><span class="pill tag-ok">一般不需要</span>（建议复测）</td>
+              <td>焦距变化后 <code>fx/fy</code> 直接变化；光心（主点）也可能移动。相机安装位姿没变，但外参换算依赖内参，建议重标内参后复核重投影；若光心明显偏移，外参也复测。</td>
+            </tr>
+            <tr>
+              <td><b>拆/换镜头</b>、换相机、加/去转接环</td>
+              <td><span class="pill tag-danger">必须重标</span></td>
+              <td><span class="pill tag-danger">必须重标</span></td>
+              <td>镜头或相机相对云台的位置/朝向变了（即使螺纹看起来一样），内参、外参都要重来。</td>
+            </tr>
+            <tr>
+              <td><b>动相机支架/角度</b>（哪怕拧松一个螺丝）</td>
+              <td><span class="pill tag-ok">不需要</span>（镜头没动）</td>
+              <td><span class="pill tag-danger">必须重标</span></td>
+              <td>相机相对云台旋转中心的位置/角度变了，直接破坏 <code>R_camera2gimbal</code>/<code>t_camera2gimbal</code>。</td>
+            </tr>
+            <tr>
+              <td><b>改分辨率 / ROI / binning / 像素格式</b></td>
+              <td><span class="pill tag-danger">必须重标</span></td>
+              <td><span class="pill tag-warn">复测</span></td>
+              <td>内参是按本分辨率（1280×1024）标定的；换分辨率/裁剪后 <code>fx/fy/cx/cy</code> 都不同。相机没动，外参一般不变，但建议复核。</td>
+            </tr>
+            <tr>
+              <td><b>换 MC02 / 动 IMU / 改云台结构</b></td>
+              <td><span class="pill tag-ok">不需要</span></td>
+              <td><span class="pill tag-danger">必须重标</span></td>
+              <td>需重标外参，并重新确认 <code>R_gimbal2imubody</code>（IMU 安装方向）和串口路径；这是外参问题，见另一篇文档。</td>
+            </tr>
+            <tr>
+              <td><b>只改软件曝光/增益/帧率</b></td>
+              <td><span class="pill tag-ok">不需要</span></td>
+              <td><span class="pill tag-ok">不需要</span></td>
+              <td>不动物理结构；只影响亮度/噪声/帧率。但曝光/帧率变化会影响检测稳定性和时间同步，改后应做一次实车复核。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>操作建议</h3>
+      <ol>
+        <li>调光圈/对焦前先用记号笔在环上标记位置，调完拧紧锁紧环；</li>
+        <li>对焦时对着实际工作距离（如 2 m 靶）调到最清晰，再标内参；</li>
+        <li>如果只是比赛现场轻微调整光圈：先重调 <code>exposure_ms</code>/<code>gain</code> 保持亮度，再跑一遍实车 <code>reprojection</code> 检查框是否仍贴合；不放心时可以重新采 10~20 张图重标一次，对比新旧 <code>fx/fy/cx/cy</code> 与畸变系数是否基本一致——基本一致就说明光圈对几何无影响；</li>
+        <li>任何时候动了相机支架/镜头座/云台/IMU，外参必须重标，和内参标定是两件独立的事。</li>
+      </ol>
+    </section>
+
+    <section class="card" id="faq">
+      <h2 class="sec"><span class="num">九、</span>常见问题排查</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>现象</th><th>可能原因</th><th>处理</th></tr></thead>
+          <tbody>
+            <tr><td><code>[iRAYPLE] 未发现相机</code></td><td>网口/IP 不对、相机被其它进程占用</td><td>检查 <code>ping 192.168.31.88</code>、网卡是否 UP；<code>pgrep -af auto_aim</code> 杀掉旧进程；确认序列号配置正确。</td></tr>
+            <tr><td>窗口一直 <code>board ... not found</code></td><td>标定板规格不合、板太远/太小、反光/过曝/太暗、角点被截断</td><td>核对 <code>pattern_type</code> 与 <code>pattern_cols/rows</code>（11×8 内角点）；让板充分进入画面；调整曝光/增益或补光；用 <code>calibrate_irayple --show=true</code> 看角点检测。</td></tr>
+            <tr><td>日志 <code>标定板在画面中太小</code></td><td>自动模式判定板占画面比例不足</td><td>把板靠近相机，或调整工位距离；不要通过改错 <code>pattern_*</code> 硬凑。</td></tr>
+            <tr><td>平均重投影误差 &gt; 1 px</td><td>有模糊/错图、姿态覆盖不足、标定板不平、过曝</td><td>看“误差最大的 5 张”，删掉坏图；补拍边缘/倾斜/滚转姿态；重新采 20 张以上。</td></tr>
+            <tr><td>标定结果每次变化很大</td><td>图太少或姿态太单一；标定时改动了镜头；标定板规格不一致</td><td>使用至少 15~20 张多姿态图；锁紧镜头环；确认 <code>square_size_mm</code> 等文件确认无误。</td></tr>
+            <tr><td>内参标定误差很好，但实车框仍偏</td><td>外参没标对/相机被碰过/IMU 坐标方向不对</td><td>内参只解决镜头成像；检查并重标外参（见外参文档），检查 <code>R_gimbal2imubody</code>。</td></tr>
+            <tr><td>改完 YAML 没变化</td><td>改了 calibration 文件但没改 irayple_mpc，或自瞄没重启</td><td>两个配置文件都要更新 <code>camera_matrix/distort_coeffs</code>；重启 <code>auto_aim_debug_mpc</code> / <code>standard_mpc</code>。</td></tr>
+            <tr><td>上次标定留下的图片想清理</td><td>不知道图片存在哪、担心误删</td><td>删除采集目录即可：<code>rm -rf assets/img_irayple_calib/* assets/img_irayple_handeye/*</code>（或连目录一起删）；<b>不影响</b>已写入 YAML 的标定参数，不要误删 <code>assets/standard_fanblade.jpg</code>。详见第 3 节「清理旧标定留下的图片」。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="checklist">
+      <h2 class="sec"><span class="num">十、</span>内参标定验收清单</h2>
+      <ul class="checklist">
+        <li>标定板实物为 11×8 内角点棋盘格，方格 30 mm；<code>pattern_type/cols/rows/square_size_mm</code> 一致</li>
+        <li>按下快门前已锁紧对焦/变焦/光圈，采图过程中没有转动镜头</li>
+        <li>采图 15~25 张，覆盖中心/四边/四角、左右/上下倾斜 ±30°~45°、不同距离与滚转</li>
+        <li>图片清晰无模糊、无过曝、棋盘格四角完整</li>
+        <li><code>calibrate_irayple --mode=intrinsics</code> 平均重投影误差 &lt; 0.5 px（至少 &lt; 1 px），且已查看误差最大的 5 张</li>
+        <li><code>fx≈fy</code>，<code>cx/cy</code> 在图像中心附近，数值合理</li>
+        <li>把输出的 <code>camera_matrix</code> / <code>distort_coeffs</code> 同时写入 <code>configs/calibration_irayple.yaml</code> 与 <code>configs/irayple_mpc.yaml</code></li>
+        <li>重启自瞄后 <code>reprojection</code> 窗口绿框贴合装甲四角，目标距离与卷尺大致一致</li>
+        <li>记录本次标定的镜头状态（光圈/对焦位置/是否改过支架），此后若改动镜头环/支架按第 8 节判断是否重标</li>
+      </ul>
+    </section>
+
+    <section class="card" id="cli-flow">
+      <h2 class="sec"><span class="num">A</span>附录 A · 命令行标定完整流程（照做即可）</h2>
+      <p>下面是一套从零开始的终端命令。所有命令都在仓库根目录 <code>/home/liu/vision_sp_25</code> 执行；OpenCV 的命令行参数必须写成 <code>--key=value</code>（例如 <code>--no-gimbal=true</code>），不能写成空格分隔。</p>
+      <div class="callout warn"><span class="t">开始前</span>先停掉正在占用相机/串口的程序；同一时刻只能有一个进程读相机。</div>
+
+      <h3>A.1 检查环境并编译</h3>
+      <pre><code>cd /home/liu/vision_sp_25
+
+# 停掉旧的自瞄/相机程序（没有也没关系）
+pkill -INT -f 'build/auto_aim_debug_mpc' 2>/dev/null || true
+pkill -INT -f 'build/standard_mpc' 2>/dev/null || true
+
+# 本车相机网络检查（IP/网卡按实际修改）
+ping -c 1 192.168.31.88
+
+# 编译标定工具
+cmake --build build --target capture_irayple calibrate_irayple -j8</code></pre>
+      <p>串口不需要，因此内参采集时可以放心加 <code>--no-gimbal=true</code>；注意这样只会保存 <code>i.jpg</code>，不会保存四元数 <code>i.txt</code>（内参标定不需要 txt）。</p>
+
+      <h3>A.2 采集内参图片</h3>
+      <pre><code>rm -rf assets/img_irayple_calib
+mkdir -p assets/img_irayple_calib
+
+# 自动采集（推荐）：每移动/倾斜一次标定板，等位移超过门限自动保存
+./build/capture_irayple \
+  --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_calib \
+  --no-gimbal=true --auto-capture=true --max-images=20 \
+  --interval=800 --min-move=12.0
+
+# 如果想手动控制：改用下面这条，窗口内按 s 保存、q/Esc 退出
+# ./build/capture_irayple \
+#   --config-path=configs/calibration_irayple.yaml \
+#   --output-folder=assets/img_irayple_calib \
+#   --no-gimbal=true</code></pre>
+      <p>正常会看到 <code>[iRAYPLE] 取流已启动</code>、<code>[iRAYPLE] 首帧: 1280x1024 BayerRG8</code>，自动模式日志会提示 <code>[auto] 已识别，请移动/转动到新位置...</code> 并在保存时打印 <code>已保存 assets/img_irayple_calib/N.jpg（auto, move=...px）</code>。采到 <code>--max-images</code> 后自动退出，或在手动模式按 <code>q</code>/<code>Esc</code> 退出。</p>
+      <div class="callout"><span class="t">文件命名规则</span>标定程序按 <code>1.jpg, 2.jpg, ...</code> 顺序读取，遇到第一个不存在的编号就停止。所以若从目录中删掉了坏图，请把后面的图片重命名补上缺口（例如删掉 7.jpg 后把 8.jpg→7.jpg、9.jpg→8.jpg…），否则后面的图不会被读入。</div>
+
+      <h3>A.3 运行内参标定</h3>
+      <pre><code>./build/calibrate_irayple \
+  --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_calib \
+  --mode=intrinsics
+
+# 可选：标定时逐张弹窗显示识别到的角点（按任意键关闭弹窗）
+# ./build/calibrate_irayple ... --mode=intrinsics --show=true</code></pre>
+      <p>输出关键信息示例：</p>
+      <pre><code>[intrinsics] 输入目录: assets/img_irayple_calib
+[intrinsics] 标定板: 棋盘格，11x8 内角点，方格 30 mm
+[intrinsics] 平均重投影误差: 0.3363 px（calibrateCamera 返回 ...）
+[intrinsics] 误差最大的 5 张：
+  ...
+# 内参标定结果（请复制到 configs/calibration_irayple.yaml 与 configs/irayple_mpc.yaml）
+camera_matrix: [fx, 0, cx, 0, fy, cy, 0, 0, 1]
+distort_coeffs: [k1, k2, p1, p2, k3]</code></pre>
+
+      <h3>A.4 把结果写入配置</h3>
+      <ol>
+        <li>用文本编辑器打开 <code>configs/calibration_irayple.yaml</code> 和 <code>configs/irayple_mpc.yaml</code>；</li>
+        <li>把终端打印的 <code>camera_matrix:</code> 与 <code>distort_coeffs:</code> 两整行分别替换两文件里的同名键（注意保留方括号与逗号格式）；</li>
+        <li>确保两处数值完全一致（<code>configs/calibration_irayple.yaml</code> 供后续外参标定用，<code>configs/irayple_mpc.yaml</code> 供自瞄运行时用）。</li>
+      </ol>
+
+      <h3>A.5 回归验证</h3>
+      <pre><code># 确认没有残留相机占用后启动调试版
+pkill -INT -f 'build/auto_aim_debug_mpc' 2>/dev/null || true
+./build/auto_aim_debug_mpc configs/irayple_mpc.yaml</code></pre>
+      <p>把装甲板放在云台前方约 2 m，观察 <code>reprojection</code> 窗口绿框是否贴合装甲四角；日志应出现 <code>[Tracker] 观测模型: PnP</code>（当前正式配置）和 <code>[AutoAim] 目标已确认 ...</code>。如果是临时切到 UVL，则应看到 <code>UVL 初始化 ... 四点误差=...</code>（2 m 处约 4 px 量级，门限 8 px）。</p>
+    </section>
+
+    <section class="card" id="code-guide">
+      <h2 class="sec"><span class="num">B</span>附录 B · 标定代码导读与二次修改</h2>
+      <p>想自己改标定流程、改标定板或加新命令时，先了解下面几个文件和关键函数。改动后重新 <code>cmake --build build --target ... -j8</code> 即可。</p>
+
+      <h3>B.1 文件职责</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>文件</th><th>作用</th><th>什么时候需要改</th></tr></thead>
+          <tbody>
+            <tr><td><code>calibration/board_detect.hpp</code></td><td>标定板规格 <code>BoardSpec</code>、从 YAML 读取 <code>pattern_type/cols/rows/square_size_mm</code>、<code>detect_board()</code> 检测棋盘格/圆点板、<code>make_board_points_xy()</code> 生成 3D 板坐标（mm）</td><td>换标定板类型/增加新检测算法；普通换尺寸只需改 YAML，不用改代码</td></tr>
+            <tr><td><code>calibration/capture_irayple.cpp</code></td><td>在线采图：解析命令行参数、打开 <code>io::Camera</code> / 可选 <code>io::Gimbal</code>、检测标定板、手动 <code>s</code> 保存或自动按位移保存 <code>i.jpg</code>（接了云台还会写 <code>i.txt</code> 四元数 wxyz）</td><td>增加采集选项、改自动采集策略、改保存格式</td></tr>
+            <tr><td><code>calibration/calibrate_irayple.cpp</code></td><td>离线标定主程序：<code>run_intrinsics()</code> 做内参；<code>load_handeye_data()</code> + <code>run_handeye()</code>/<code>run_robotworld()</code> 做外参</td><td>改标定算法/标志、改输出格式、加新模式</td></tr>
+            <tr><td><code>configs/calibration_irayple.yaml</code></td><td>标定专用配置：标定板规格、标定相机曝光/增益/帧率、<code>R_gimbal2imubody</code>、串口 <code>com_port</code> 等</td><td>换标定板/相机/串口/曝光时</td></tr>
+            <tr><td><code>configs/irayple_mpc.yaml</code></td><td>自瞄运行时配置：<code>camera_matrix</code>、<code>distort_coeffs</code>、外参、检测/跟踪/MPC 参数</td><td>标定完成后同步内参/外参数值</td></tr>
+            <tr><td><code>tasks/auto_aim/solver.cpp</code></td><td>运行时消费内参/外参：<code>Solver</code> 构造读 <code>camera_matrix/distort_coeffs</code>；<code>solve()</code> 做 PnP；<code>solve_uvl()</code> 反解距离并做 UVL 初始化；<code>reproject_armor()</code> 重投影画框</td><td>改运行时投影/求解策略时（一般不需要动）</td></tr>
+            <tr><td><code>src/auto_aim_debug_mpc.cpp</code></td><td>实车调试窗口：调用 YOLO → Tracker → Planner，画 <code>reprojection</code> 窗口；用于最终贴合验证</td><td>只改调试显示时</td></tr>
+            <tr><td><code>io/irayple/</code> &amp; <code>io/gimbal/</code></td><td>相机 SDK 封装与 MC02 串口协议（<code>Gimbal::q(t)</code> 提供四元数插值）</td><td>换相机/下位机时</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>B.2 内参标定核心代码</h3>
+      <p><b>标定板读取与检测</b>（<code>calibration/board_detect.hpp</code>）：</p>
+      <pre><code>// load_board_spec(): YAML -> BoardSpec
+spec.type = yaml["pattern_type"] ... // "chessboard" 或 "circles"
+spec.pattern_size = cv::Size(cols, rows); // 棋盘格是内角点数
+spec.spacing_mm = yaml["square_size_mm"] ... // 棋盘格；圆点板用 center_distance_mm
+
+// detect_board(): 棋盘格检测 + 亚像素角点
+const int flags = cv::CALIB_CB_ADAPTIVE_THRESH | cv::CALIB_CB_NORMALIZE_IMAGE;
+bool found = cv::findChessboardCorners(gray, spec.pattern_size, centers, flags);
+if (found) {
+  cv::cornerSubPix(gray, centers, cv::Size(11, 11), cv::Size(-1, -1),
+                   cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 30, 0.001));
+}</code></pre>
+
+      <p><b>内参求解与误差统计</b>（<code>calibration/calibrate_irayple.cpp</code> 的 <code>run_intrinsics()</code>）：</p>
+      <pre><code>// 遍历 input_folder/1.jpg, 2.jpg, ...，检测标定板角点
+// obj_points：make_board_points_xy() 生成的 (j*spacing, i*spacing, 0) mm 平面点
+// img_points：detect_board() 得到的像素角点
+cv::TermCriteria criteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 100, DBL_EPSILON);
+double calib_error = cv::calibrateCamera(
+    obj_points, img_points, img_size, camera_matrix, distort_coeffs,
+    rvecs, tvecs, cv::CALIB_FIX_K3, criteria);
+
+// 逐张 projectPoints 统计平均重投影误差，输出误差最大的 5 张
+// 最后打印可复制的 camera_matrix / distort_coeffs
+</code></pre>
+      <ul>
+        <li><code>cv::CALIB_FIX_K3</code> 把 <code>k3</code> 固定为 0，所以 <code>distort_coeffs</code> 输出第 5 个数是 0；</li>
+        <li>如果改成不固定 k3，输出仍是 5 维，但需确保镜头模型与精度确实需要；一般本车保持默认即可；</li>
+        <li>输出统计用 <code>cv::projectPoints</code> 计算像素误差，平均在 0.5 px 内为佳。</li>
+      </ul>
+
+      <h3>B.3 如何自己加命令行参数 / 改采集逻辑</h3>
+      <p><code>capture_irayple.cpp</code> 和 <code>calibrate_irayple.cpp</code> 都使用 OpenCV 的 <code>cv::CommandLineParser</code>。以给 <code>capture_irayple</code> 加 <code>--save-raw=true</code> 为例：</p>
+      <pre><code>// 1) 先在 keys 字符串里加一行：
+const std::string keys =
+  "{help h usage ? | | 输出帮助}"
+  "{config-path c | configs/calibration_irayple.yaml | yaml 配置文件路径}"
+  ...
+  "{save-raw | false | true=同时保存原始 Bayer/其它格式}";
+
+// 2) 在 main() 里读取并校验：
+const bool save_raw = cli.get&lt;bool&gt;("save-raw");
+
+// 3) 在保存逻辑处使用该变量，例如决定是否多写文件
+</code></pre>
+      <p>改完后编译：<code>cmake --build build --target capture_irayple -j8</code>；运行时用 <code>--save-raw=true</code>（记住只能 <code>--key=value</code>，空格分隔会被当成位置参数并被忽略/报错）。</p>
+
+      <h3>B.4 改进内参采集/标定的常用修改点</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>需求</th><th>改哪里</th><th>做法</th></tr></thead>
+          <tbody>
+            <tr><td>改用圆点板</td><td><code>configs/calibration_irayple.yaml</code></td><td>设置 <code>pattern_type: circles</code>、<code>pattern_cols</code>/<code>pattern_rows</code> 为圆点数、<code>center_distance_mm</code> 为间距；无需改代码。</td></tr>
+            <tr><td>增加棋盘格角点亚像素精度</td><td><code>board_detect.hpp</code> 的 <code>cornerSubPix</code></td><td>调整窗口 <code>cv::Size(11,11)</code> 或终止条件（如 50 次/1e-4）；改完重新编译 <code>capture_irayple</code> 与 <code>calibrate_irayple</code>。</td></tr>
+            <tr><td>修改标定板常数（例如 50 mm 板）</td><td>两个 YAML 的 <code>square_size_mm</code></td><td>直接改 YAML 即可；若同时用到了外参，标定完必须检查 <code>|t|</code> 是否合理（板尺寸错会让 <code>t</code> 等比例缩放）。</td></tr>
+            <tr><td>更改内参模型（自由 k3/有理模型）</td><td><code>run_intrinsics()</code></td><td>修改 <code>cv::calibrateCamera</code> 的 flags（例如去掉 <code>CALIB_FIX_K3</code>），并同步调整 YAML 的 <code>distort_coeffs</code> 长度与 <code>tasks/auto_aim/solver.cpp</code> 的读取（构造里 <code>distort_coeffs</code> 按 5 个数读）；否则运行时读取出错。</td></tr>
+            <tr><td>增加新的标定板类型</td><td><code>board_detect.hpp</code></td><td>在 <code>load_board_spec</code>/<code>detect_board</code> 增加分支（如 ChArUco），并让 <code>make_board_points_xy</code> 对应生成 3D 点；三个工具都 include 该头文件，重新编译即可。</td></tr>
+            <tr><td>自动采集更激进/更保守</td><td>命令行参数</td><td>调 <code>--min-move</code>、<code>--interval</code>、<code>--max-images</code>；无需改代码。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn"><span class="t">修改前注意</span>改动标定板/模型/算法后要同时核对：<code>calibration_irayple.yaml</code>（标定用）、<code>irayple_mpc.yaml</code>（运行用）、以及 <code>solver.cpp</code> 中对应的读取维度（目前固定读取 5 个畸变系数）。改代码后至少重新执行一遍内参标定和 <code>reprojection</code> 实车检查。</div>
+    </section>
+  </main>
+</div>
+
+<footer>
+  <div class="footer-links">
+    <a href="2.irayple_extrinsics_calibration.html">→ 外参标定与测试指南</a>
+    <a href="3.irayple_runtime_validation.html">实车验证与重投影检查</a>
+    <a href="4.irayple_auto_aim_runtime.html">启动与 MC02 联调</a>
+    <a href="5.irayple_aim_tuning.html">调参与仿真测试</a>
+    <a href="auto_aim_from_zero.html">→ RoboMaster 自瞄完全指南</a>
+  </div>
+  <p class="small muted">sp_vision_25 · iRAYPLE A3138CG000 标定手册 · 内参篇</p>
+  <p class="small muted">参考资料：<a href="https://zhuanlan.zhihu.com/p/692565077" target="_blank" rel="noopener noreferrer">透视投影：针孔相机模型</a>（知乎专栏，外部链接，需联网）</p>
+</footer>
+<button class="backtop" id="backTop" type="button" aria-label="回到顶部">↑</button>
+
+<script>
+(function(){
+  const root = document.documentElement;
+  const saved = localStorage.getItem('sp-calib-theme');
+  if (saved) root.setAttribute('data-theme', saved);
+  const btn = document.getElementById('themeBtn');
+  if (btn) btn.addEventListener('click', () => {
+    const cur = root.getAttribute('data-theme');
+    const dark = cur ? cur === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    const next = dark ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    localStorage.setItem('sp-calib-theme', next);
+  });
+  const printBtn = document.getElementById('printBtn');
+  if (printBtn) printBtn.addEventListener('click', () => window.print());
+
+  const topbar = document.querySelector('.topbar');
+  const syncScrollPad = () => {
+    if (topbar) document.documentElement.style.scrollPaddingTop =
+      Math.round(topbar.getBoundingClientRect().height + 16) + 'px';
+  };
+  syncScrollPad();
+  addEventListener('resize', syncScrollPad);
+
+  document.querySelectorAll('pre').forEach(pre => {
+    const b = document.createElement('button');
+    b.className = 'copy-btn'; b.type = 'button'; b.textContent = '复制';
+    b.addEventListener('click', async () => {
+      const text = pre.querySelector('code')?.innerText ?? pre.innerText;
+      const fallback = () => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+        if (!ok) throw new Error('copy failed');
+      };
+      try {
+        if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
+        else fallback();
+        b.textContent = '已复制';
+      } catch(e) {
+        try { fallback(); b.textContent = '已复制'; }
+        catch(_) { b.textContent = '复制失败'; }
+      }
+      setTimeout(() => b.textContent = '复制', 1200);
+    });
+    pre.appendChild(b);
+  });
+
+  const links = [...document.querySelectorAll('.toc a')];
+  const secs = links.map(a => document.querySelector(a.getAttribute('href')));
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (en.isIntersecting) {
+          links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + en.target.id));
+        }
+      });
+    }, {rootMargin: '-20% 0px -70% 0px'});
+    secs.forEach(s => s && io.observe(s));
+  }
+
+  const bar = document.getElementById('scrollProgress');
+  const back = document.getElementById('backTop');
+  const onScroll = () => {
+    const h = document.documentElement;
+    const max = h.scrollHeight - h.clientHeight;
+    const p = max > 0 ? h.scrollTop / max : 0;
+    if (bar) bar.style.width = (p * 100) + '%';
+    if (back) back.style.display = h.scrollTop > 500 ? 'flex' : 'none';
+  };
+  addEventListener('scroll', onScroll, {passive:true});
+  onScroll();
+  if (back) back.addEventListener('click', () => scrollTo({top:0, behavior:'smooth'}));
+
+  const sel = document.getElementById('changeSel');
+  const out = document.getElementById('changeOut');
+  if (sel && out) {
+    const data = {
+      aperture: '<b>只转光圈（f-number）：</b>一般 <span class="pill tag-ok">不需要重标内参</span> <span class="pill tag-ok">不需要重标外参</span>。实际只改变通光量/景深和轻微像差；重调 <code>exposure_ms</code>/<code>gain</code> 保持亮度，检查目标/棋盘格仍清晰即可。若景深不够导致失焦或精度要求极高，可重标内参验证后再用。',
+      focus: '<b>转对焦环（focus）：</b><span class="pill tag-warn">需要重标内参</span>，<span class="pill tag-ok">外参一般不变</span>。对焦会带来 focus breathing（有效焦距/主点/畸变微变），直接影响 PnP/UVL 与重投影；调好对焦并锁紧后重新采集内参图。若拧环时碰动了镜头座/相机支架，外参也要复测。',
+      zoom: '<b>转变焦环（zoom）：</b><span class="pill tag-danger">必须重标内参</span>，<span class="pill tag-ok">外参一般不变</span>（建议复测）。焦距变了 <code>fx/fy</code> 直接变化，主点也可能移；相机安装位姿没变，所以外参通常不用重标，但重标内参后要用重投影窗口复查。',
+      lens: '<b>拆/换镜头或换相机：</b><span class="pill tag-danger">内参必须重标</span> <span class="pill tag-danger">外参必须重标</span>。镜头/相机相对云台旋转中心的位置与朝向都变了。',
+      mount: '<b>动相机支架 / 拧松固定螺丝：</b><span class="pill tag-ok">内参一般不变</span> <span class="pill tag-danger">外参必须重标</span>。相机相对云台旋转中心的位置/角度可能有毫米/零点几度级变化，直接重跑外参标定最稳妥。',
+      imu: '<b>动 IMU / 换 MC02 / 改云台结构：</b><span class="pill tag-ok">内参不需要</span> <span class="pill tag-danger">外参必须重标</span>，并重新确认 <code>R_gimbal2imubody</code>（本车 <code>diag(-1,-1,1)</code>）和串口路径。',
+      resolution: '<b>改分辨率 / ROI / binning / 像素格式：</b><span class="pill tag-danger">内参必须重标</span> <span class="pill tag-warn">外参建议复测</span>。内参按 1280×1024 标定，分辨率/裁剪变了 <code>fx/fy/cx/cy</code> 全变；相机没动时外参通常不变，但重标内参后应做一次重投影复核。',
+      software: '<b>只改曝光 / 增益 / 帧率（软件参数）：</b><span class="pill tag-ok">内参不需要</span> <span class="pill tag-ok">外参不需要</span>。不影响物理几何；但会影响成像质量、检测稳定性和相机-IMU 时间同步，改后做一次实车重投影/跟踪检查。'
+    };
+    const render = () => { out.innerHTML = data[sel.value] || data.aperture; };
+    sel.addEventListener('change', render);
+    render();
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,31 +1,46 @@
-# iRAYPLE A3138CG000 + MC02 相机内参 / 手眼外参标定与测试配置
+# iRAYPLE A3138CG000 + MC02 相机内参 / 手眼外参标定配置
+#
+# 详细操作、测试、代码导读见：
+#   docs/1.irayple_intrinsics_calibration.html（内参标定）
+#   docs/2.irayple_extrinsics_calibration.html（外参标定）
+# 标定后的实车验证 / 运行 / 调参见：
+#   docs/3.irayple_runtime_validation.html
+#   docs/4.irayple_auto_aim_runtime.html
+#   docs/5.irayple_aim_tuning.html
 #
 # 典型流程：
-#   1) 采图（内参+外参都可用；只标内参可加 --no-gimbal=true 不接 MC02）：
+#   1) 内参采图（不接 MC02，只保存 jpg）：
 #      ./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
-#        --output-folder=assets/img_irayple_calib
+#        --output-folder=assets/img_irayple_calib --no-gimbal=true \
+#        --auto-capture=true --max-images=20
 #   2) 内参标定：
 #      ./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
 #        --input-folder=assets/img_irayple_calib --mode=intrinsics
-#      （把输出的 camera_matrix / distort_coeffs 替换到本文件的占位值）
-#   3) 外参标定（四元数来自 MC02，需同时存在 i.jpg + i.txt）：
+#      （把输出 camera_matrix / distort_coeffs 同步写入本文件与 configs/irayple_mpc.yaml）
+#   3) 外参采集（自动 5x5 云台扫描；标定板固定约 2m；会控制云台，注意周围安全）：
+#      ./build/capture_handeye_irayple --config-path=configs/calibration_irayple.yaml \
+#        --output-folder=assets/img_irayple_handeye --yaw-span=0.16 --pitch-span=0.12
+#   4) 外参标定（handeye / robotworld 可互相验证；当前正式值采用 robotworld）：
 #      ./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
-#        --input-folder=assets/img_irayple_calib --mode=handeye
-#      （或 --mode=robotworld，同时输出标定板距离/偏角用于交叉验证）
-#      （把输出 R_gimbal2imubody / R_camera2gimbal / t_camera2gimbal 写入本文件）
-#   4) 标定测试：
-#      ./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=board
-#      ./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=grid
-#    提示：OpenCV CommandLineParser 对命名参数请使用 --key=value（或 -x=value）写法。
+#        --input-folder=assets/img_irayple_handeye --mode=robotworld
+#      ./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+#        --input-folder=assets/img_irayple_handeye --mode=handeye
+#      （把输出 R_gimbal2imubody / R_camera2gimbal / t_camera2gimbal 同步写入本文件与
+#        configs/irayple_mpc.yaml）
+#   5) 实车验证：./build/auto_aim_debug_mpc configs/irayple_mpc.yaml，查看 reprojection 窗口
+#      （绿框=4 装甲预测，红框=Planner 瞄准点）是否贴合装甲
+#
+#   提示：OpenCV CommandLineParser 对命名参数请使用 --key=value（或 -x=value）写法。
 
 #####-----标定板参数-----#####
 # pattern_type: circles（对称圆点板）或 chessboard（棋盘格）
-# 当前车上放置的是 DFVision 棋盘格：11×8 个内角点（即 12×9 个方格），方格边长 40 mm
+# 当前车上放置的是 DFVision 棋盘格 Q12-400-30：11×8 个内角点（即 12×9 个方格），方格边长 30 mm
+# （2026-12-23 按实物铭牌修正：外框 400×300 mm / 方格 30 mm / 图案 360×270 mm）
 # （内参标定与绝对尺寸无关；外参平移比例需要按实际方格边长填写）
 pattern_type: "chessboard"
 pattern_cols: 11
 pattern_rows: 8
-square_size_mm: 40
+square_size_mm: 30
 # 圆点板参数（仅 pattern_type: circles 使用）
 center_distance_mm: 40
 
@@ -46,7 +61,7 @@ frame_rate: 30.0
 com_port: "/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_315736783233-if00"
 baudrate: 921600
 
-#####-----标定测试（calib_test_irayple -mode=grid）-----#####
+#####-----旧 grid 叠加测试参数（对应测试程序已移除，保留配置兼容，可忽略）-----#####
 # 从云台旋转中心到地面网格的垂直高度（m）；按实车测量填写
 grid_height: 0.35
 # 网格每侧格数（最终网格线为 (2*grid_num+1) 条 × 两个方向）
@@ -61,7 +76,9 @@ camera_matrix: [2086.68221482, 0, 655.011219674, 0, 2086.48582512, 531.283888459
 distort_coeffs: [-0.0820871181787, 0.39117141916, 8.43631632788e-06, 0.000252767348275, 0]
 
 #####-----手眼外参（2026-12-22 实测：robotworld 25 组，与 handeye 一致）-----#####
-# 相机同理想安装偏角: yaw 0.81° pitch -1.87° roll 0.57°；|t|=0.275 m；
-# 标定板水平距离 2.24 m（与 PnP 距离 ~1.98m + 相机前向偏移 0.267m 自洽）
+# 相机同理想安装偏角: yaw 0.81° pitch -1.87° roll 0.57°；|t|=0.206 m；
+# 注：原 2026-12-22 标定误用 square_size_mm=40，现按实物 30 mm 修正：
+#     内参/旋转不变，平移 = 原值 × 30/40 = 0.75（与用 30 mm 重跑解算等价）
+# 标定板水平距离 1.68 m（与 PnP 距离 ~1.485m + 相机前向偏移 0.200m 自洽）
 R_camera2gimbal: [-0.0143728615661, -0.0325661535775, 0.999366232415, -0.99984754749, 0.0103786259759, -0.0140415775566, -0.00991476816802, -0.999415694175, -0.0327103593401]
-t_camera2gimbal: [0.266641662935, -0.00881706406194, 0.0671632189157]
+t_camera2gimbal: [0.199981247201, -0.00661279804645, 0.0503724141868]

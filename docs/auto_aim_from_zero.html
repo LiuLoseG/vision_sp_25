@@ -424,6 +424,11 @@ footer{color:var(--muted);text-align:center;font-size:12.5px;padding:20px 10px 4
   <div class="quick-links">
     <a href="#deploy">🚀 我要把车跑起来</a>
     <a href="#calibration">📐 我要标定内外参</a>
+    <a href="1.irayple_intrinsics_calibration.html">📷 内参标定详解</a>
+    <a href="2.irayple_extrinsics_calibration.html">🎯 外参标定详解</a>
+    <a href="3.irayple_runtime_validation.html">🧭 实车验证</a>
+    <a href="4.irayple_auto_aim_runtime.html">🚀 启动与联调</a>
+    <a href="5.irayple_aim_tuning.html">🧪 调参与仿真</a>
     <a href="#params">🎛️ 我要调参 / 排故障</a>
     <a href="#from-zero">🧩 我要从 0 实现自瞄</a>
     <a href="#mpc">📈 我要从 0 实现 MPC</a>
@@ -768,7 +773,7 @@ footer{color:var(--muted);text-align:center;font-size:12.5px;padding:20px 10px 4
 │   ├── camera_detect_test.cpp  <span class="c"># 检测画面（YOLO / 传统）</span>
 │   ├── gimbal_mc02_comm_test.cpp <span class="c"># MC02 串口通信测试</span>
 │   ├── handeye_test.cpp        <span class="c"># 旧 CBoard 手眼网格验证</span>
-│   └── calib_test_irayple.cpp  <span class="c"># ★ iRAYPLE 标定测试（board 内参 / grid 外参网格）</span>
+│   └── capture_handeye_irayple.cpp <span class="c"># ★ iRAYPLE 外参自动 5×5 云台扫描采集</span>
 │   └── planner_test*.cpp       <span class="c"># 规划器测试</span>
 ├── <span class="h">scripts/</span>
 │   ├── mc02_parse.py           <span class="c"># 解析 MC02 rx/tx 原始二进制</span>
@@ -905,7 +910,7 @@ cmake --build build -j$(nproc)
 # 或者只编译本次需要的目标：
 cmake --build build --target standard_mpc auto_aim_debug_mpc \
   camera_test camera_detect_test gimbal_mc02_comm_test \
-  capture_irayple calibrate_irayple calib_test_irayple -j8</code></pre>
+  capture_irayple capture_handeye_irayple calibrate_irayple -j8</code></pre>
   <div class="callout warn">
     <span class="t">OpenVINO 设备坑</span>
     <code>configs/irayple_mpc.yaml</code> 当前 <code>device: CPU</code>。如果机器没有 OpenVINO GPU 插件却写 <code>device: GPU</code>，程序会直接 core dump。先用 <code>CPU</code> 跑通，再视情况启用 GPU。
@@ -959,18 +964,20 @@ python3 scripts/mc02_parse.py /tmp/mc02_rx.bin --csv /tmp/mc02_rx.csv</code></pr
   <h3 id="deploy-calib">3.4 内参 / 外参标定流程（iRAYPLE 专用工具；原理见第 4 章）</h3>
   <div class="callout">
     <span class="t">已提供 iRAYPLE + MC02 专用标定工具</span>
-    配置：<code>configs/calibration_irayple.yaml</code>（标定板 + 相机 + MC02 + 网格参数 + 占位内外参）。工具：<code>capture_irayple</code>（采 jpg + MC02 四元数 txt，<code>--no-gimbal=true</code> 可只采图）、<code>calibrate_irayple</code>（<code>--mode=intrinsics/handeye/robotworld</code>）、<code>calib_test_irayple</code>（<code>--mode=board/grid</code>）。旧的 <code>capture.cpp</code> / <code>handeye_test</code> 仍是 CBoard 链路，保留给 hikrobot 旧车。
+    配置：<code>configs/calibration_irayple.yaml</code>。工具：<code>capture_irayple</code>（采 jpg；接 MC02 时同时保存四元数 txt，<code>--no-gimbal=true</code> 只采图/内参）、<code>capture_handeye_irayple</code>（固定标定板自动 5×5 云台扫描，保存 <code>i.jpg + i.txt</code>）、<code>calibrate_irayple</code>（<code>--mode=intrinsics/handeye/robotworld</code>）。旧的 <code>capture.cpp</code> / <code>handeye_test</code> 仍是 CBoard 链路，保留给 hikrobot 旧车。
     <br><span class="small muted">命令行请用 <code>--key=value</code>（或 <code>-x=value</code>）写法，例如 <code>--config-path=... --mode=intrinsics</code>。</span>
+    <br><b>专题文档（推荐先读）：</b><a href="1.irayple_intrinsics_calibration.html">内参标定与测试指南</a> · <a href="2.irayple_extrinsics_calibration.html">外参标定与测试指南</a>（含命令行完整流程、代码导读、参数调整、光圈/对焦重标判定）；标定之后见 <a href="3.irayple_runtime_validation.html">实车验证与重投影检查</a> · <a href="4.irayple_auto_aim_runtime.html">自瞄启动与 MC02 联调</a> · <a href="5.irayple_aim_tuning.html">调参、实弹与仿真测试</a>。
   </div>
   <ol class="steps">
     <li><b>编译工具</b>
-      <pre><code>cmake --build build --target capture_irayple calibrate_irayple calib_test_irayple -j8</code></pre>
+      <pre><code>cmake --build build --target capture_irayple capture_handeye_irayple calibrate_irayple -j8</code></pre>
     </li>
-    <li><b>采内参图片（20–30 张）</b>
-      10×7 圆点标定板，圆心距 40 mm；覆盖画面中心/四角、不同距离与倾角，保持 1280×1024 原始分辨率，避免过曝/拖影。
+    <li><b>采内参图片（15–25 张，推荐自动采集）</b>
+      本车标定板为 DFVision 棋盘格：11×8 内角点（12×9 格），方格边长 30 mm；覆盖画面中心/四角、左右/上下倾斜 ±30°~45°、不同距离和滚转，保持 1280×1024 原始分辨率，避免过曝/拖影/运动模糊。
       <pre><code>./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
-  --output-folder=assets/img_irayple_calib --no-gimbal=true</code></pre>
-      窗口内按 <code>s</code> 保存（必须识别到圆点板），<code>q</code>/<code>Esc</code> 退出。<code>capture_irayple</code> 从 yaml 读标定板行列数，不再写死 10×7。
+  --output-folder=assets/img_irayple_calib --no-gimbal=true \
+  --auto-capture=true --max-images=20 --interval=800 --min-move=12.0</code></pre>
+      自动模式在识别到标定板且位姿变化超过 <code>--min-move</code> 时自动保存；手动模式去掉自动参数，窗口内按 <code>s</code> 保存、<code>q</code>/<code>Esc</code> 退出。标定板规格来自 YAML（<code>pattern_type/pattern_cols/pattern_rows/square_size_mm</code>）。
     </li>
     <li><b>标内参</b>
       <pre><code>./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
@@ -978,35 +985,38 @@ python3 scripts/mc02_parse.py /tmp/mc02_rx.bin --csv /tmp/mc02_rx.csv</code></pr
       输出 <code>camera_matrix</code> / <code>distort_coeffs</code> 与每张图的误差排行；把结果复制进 <code>configs/calibration_irayple.yaml</code> 与 <code>configs/irayple_mpc.yaml</code>；重投影误差目标 <strong>&lt; 0.5 px</strong>。
     </li>
     <li><b>确认 <code>R_gimbal2imubody</code></b>
-      接上 MC02 后运行 <code>capture_irayple</code>（不加 <code>--no-gimbal=true</code>）：画面左上会显示 MC02 四元数的 <code>yaw/pitch/roll</code>，手动转云台检查符号和轴是否与物理运动一致；不一致就先改 <code>R_gimbal2imubody</code>。
+      本车实测为 <code>[-1, 0, 0, 0, -1, 0, 0, 0, 1]</code>（IMU x/y 相对云台反相）。若更换过 IMU/云台，先用固定标定板验证：转动云台时标定板的世界位置不应发生 180° 翻转（错误时会出现 yaw≈±180°、标定板/目标在负 x），确认后再做外参标定；详见 <a href="2.irayple_extrinsics_calibration.html">外参篇</a>。
     </li>
-    <li><b>采外参数据（15–30 组：jpg + txt）</b>
-      标定板固定在墙上/架子上不动，只转动云台到不同姿态（yaw 和 pitch 都要有变化）；用<strong>单独目录</strong>采集：
-      <pre><code>./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
-  --output-folder=assets/img_irayple_handeye</code></pre>
-      每组按 <code>s</code> 同时保存 <code>i.jpg</code> + <code>i.txt</code>（四元数 wxyz，来自 MC02，与运行时同一来源）。
+    <li><b>采外参数据（自动 5×5 云台扫描）</b>
+      标定板固定在墙上/架子上不动（约 2 m、竖直），清空目录后运行；程序自动控制云台做 yaw/pitch 扫描并保存 <code>i.jpg + i.txt</code>（<code>mode=1</code> 不开火，注意周围安全）：
+      <pre><code>rm -rf assets/img_irayple_handeye &amp;&amp; mkdir -p assets/img_irayple_handeye
+./build/capture_handeye_irayple --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_handeye \
+  --yaw-span=0.16 --pitch-span=0.12 --yaw-steps=5 --pitch-steps=5</code></pre>
+      共 25 个姿态；每个姿态等云台稳定、标定板稳定识别后保存四元数 <code>w x y z</code>（来自 <code>gimbal.q(timestamp)</code>，与运行时同源）。手动 <code>capture_irayple</code> 只读四元数、不控制云台，不推荐作为外参首选。
     </li>
     <li><b>标外参</b>
-      <pre><code>./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
-  --input-folder=assets/img_irayple_handeye --mode=handeye
-# 或同时估计标定板世界位姿/距离（交叉验证）
+      <pre><code># 主结果：robotworld（同时输出标定板水平距离/偏角，便于卷尺核对）
 ./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
-  --input-folder=assets/img_irayple_handeye --mode=robotworld</code></pre>
-      把输出的 <code>R_gimbal2imubody</code>、<code>R_camera2gimbal</code>、<code>t_camera2gimbal</code> 写入 <code>configs/calibration_irayple.yaml</code> 与 <code>configs/irayple_mpc.yaml</code>。检查“相机同理想情况的偏角 yaw/pitch/roll”应很小，<code>|t_camera2gimbal|</code> 应为厘米级且与物理安装一致。
+  --input-folder=assets/img_irayple_handeye --mode=robotworld
+# 交叉验证：handeye（两者旋转差应 &lt;1°、平移差 mm 级）
+./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_handeye --mode=handeye</code></pre>
+      把输出的 <code>R_gimbal2imubody</code>、<code>R_camera2gimbal</code>、<code>t_camera2gimbal</code> 同时写入 <code>configs/calibration_irayple.yaml</code> 与 <code>configs/irayple_mpc.yaml</code>。检查“相机同理想情况的偏角 yaw/pitch/roll”应很小（本车 0.81°/-1.87°/0.57°），<code>|t_camera2gimbal|</code> 应为厘米级且与物理安装一致（本车 ≈ 0.206 m）；robotworld 的标定板水平距离应与卷尺一致。
     </li>
     <li><b>标定测试</b>
-      <pre><code># 内参测试：离线单图 / 实时相机（不需要 MC02）
-./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml \
-  --mode=board --image=assets/img_irayple_calib/1.jpg --output=/tmp/irayple_board_check.png
-./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=board
+      <pre><code># 内参测试：重跑标定看平均/单张重投影误差（可加 --show=true 逐张看角点）
+./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_calib --mode=intrinsics
 
-# 外参测试：世界地面网格叠加（需要 MC02；网格应贴合真实地面/标定板）
-./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=grid</code></pre>
-      也可以继续用 <code>auto_aim_debug_mpc</code> 的 <code>reprojection</code> 窗口与 2 m/4 m 已知距离交叉验证；标定完成后把 <code>observation</code> 从 <code>pnp</code> 改成 <code>uvl</code>，确认日志 <code>[Solver] UVL 初始化: ... 四点误差=...</code> 小于 8 px。
+# 外参测试：auto_aim_debug_mpc 的 reprojection 窗口 + 2 m/4 m 已知距离交叉验证
+./build/auto_aim_debug_mpc configs/irayple_mpc.yaml</code></pre>
+      当前正式配置 <code>observation: pnp</code>（单板自转下 UVL 状态会漂移发散，多板整车验证后再切换；若临时切 UVL，确认日志 <code>[Solver] UVL 初始化: ... 四点误差=...</code> 小于 8 px）。旧的 <code>calib_test_irayple</code> 与 <code>scripts/check_calibration.py</code> 已清理；详细流程与代码导读见 <a href="1.irayple_intrinsics_calibration.html">内参篇</a> / <a href="2.irayple_extrinsics_calibration.html">外参篇</a>；标定完成后的配置同步、重投影验收、偏差定位与日志排查见 <a href="3.irayple_runtime_validation.html">实车验证篇</a>。
     </li>
   </ol>
 
   <h3 id="deploy-run">3.5 闭环调试与实车运行</h3>
+  <p class="small muted">专题：<a href="4.irayple_auto_aim_runtime.html">启动与 MC02 联调</a>（启停、串口测试、数据抓取）、<a href="5.irayple_aim_tuning.html">调参与仿真测试</a>（检测/跟踪/MPC/offset/rm_aim_sim）。</p>
   <h4>调试版（带窗口 + 监控）</h4>
   <pre><code># 先清理占用相机/串口的旧进程（同一时刻只能一个相机程序）
 pkill -INT -f 'build/auto_aim_debug_mpc' 2>/dev/null || true
@@ -1045,7 +1055,16 @@ tail -f /tmp/irayple_mpc.log</code></pre>
   <h2><span class="num">4</span>内参、外参与安装方向</h2>
   <p class="lead">这一章回答你最开始的问题：<strong>内参外参到底怎么确定？</strong>记住三句话：内参靠标定板图像、外参靠“标定板图像 + 同步四元数”、<code>R_gimbal2imubody</code> 靠看云台转动方向。三者顺序不能乱：先内参，再确认 IMU 安装，最后手眼外参。</p>
 
+  <div class="callout">
+    <span class="t">专题文档</span>本车 iRAYPLE A3138CG000 的标定流程、参数调整、光圈/对焦旋钮影响、代码导读与二次修改已拆成独立 HTML：
+    <a href="1.irayple_intrinsics_calibration.html">内参标定与测试指南</a> · <a href="2.irayple_extrinsics_calibration.html">外参标定与测试指南</a>；
+    标定后的完整链路见 <a href="3.irayple_runtime_validation.html">实车验证与重投影检查</a> · <a href="4.irayple_auto_aim_runtime.html">启动与 MC02 联调</a> · <a href="5.irayple_aim_tuning.html">调参、实弹与仿真测试</a>。
+  </div>
+
   <h3>4.1 相机内参：<code>camera_matrix</code> 与 <code>distort_coeffs</code></h3>
+  <div class="callout">
+    <span class="t">延伸阅读</span>系统理解透视投影与针孔相机模型（世界坐标 → 相机坐标 → 归一化平面 → 像素）：<a href="https://zhuanlan.zhihu.com/p/692565077" target="_blank" rel="noopener noreferrer">透视投影：针孔相机模型（知乎专栏）</a>。
+  </div>
   <h4>要确定哪些数</h4>
   <div class="table-wrap"><table>
     <thead><tr><th>配置键</th><th>格式 / 单位</th><th>物理意义</th></tr></thead>
@@ -1058,7 +1077,7 @@ tail -f /tmp/irayple_mpc.log</code></pre>
 
   <h4>标定板与数据采集</h4>
   <ul>
-    <li>标定板：仓库使用的是 <strong>10 列 × 7 行对称圆点板</strong>，圆心距 <code>center_distance_mm: 40</code>（见 <code>configs/calibration_irayple.yaml</code>；<code>calibrate_irayple</code> 用 <code>findCirclesGrid(..., CALIB_CB_SYMMETRIC_GRID)</code>）。<code>capture_irayple</code> 从 yaml 读取行列数；旧的 <code>capture.cpp</code> 写死了 <code>Size(10, 7)</code>，换板子时必须同时改。</li>
+    <li>标定板：本车当前使用 DFVision <strong>棋盘格 11×8 内角点</strong>（12×9 格，方格 <code>square_size_mm: 30</code>），配置项 <code>pattern_type: chessboard</code>（见 <code>configs/calibration_irayple.yaml</code>）；<code>calibrate_irayple</code> 通过 <code>calib::detect_board</code> 按 YAML 自动选择 <code>findChessboardCorners</code> / <code>findCirclesGrid</code>。旧的圆点板 <code>10×7</code> 描述已过时。</li>
     <li>数量与姿态：20–30 张，覆盖画面中心、四角、不同距离（板子在画面中占比约 1/4 ~ 3/4）、不同倾角（绕板面法线/水平/垂直都转一转）。避免拖影、过曝、只拍正面。</li>
     <li>保存格式：<code>folder/1.jpg, 2.jpg, ...</code>，连续编号不能断（<code>load()</code> 读到 <code>i.jpg</code> 为空就停止）。</li>
   </ul>
@@ -1147,7 +1166,7 @@ t_camera2gimbal: [0.1316, 0.1037, 0.0249]    # 单位 m，相机光心相对云�
     <tbody>
       <tr><td>重投影窗口</td><td><code>auto_aim_debug_mpc</code> 的 <code>reprojection</code> 窗口</td><td>绿色装甲框贴合图像中的装甲四角；云台转动时跟踪稳定不“飘出画面”</td></tr>
       <tr><td>已知距离</td><td>装甲板/标定板放在卷尺量好的 2 m、4 m</td><td>解算距离与真实值相差几厘米内（参考：UVL 初始化四点误差 &lt; 8 px）</td></tr>
-      <tr><td>网格叠加（可选）</td><td><code>calib_test_irayple --mode=grid</code>（iRAYPLE+MC02，投影世界网格到画面）或 <code>auto_aim_debug_mpc</code> 的 <code>reprojection</code> 窗口</td><td>投影的网格线与真实地面/标定板重合；绿框贴合装甲四角。旧的 <code>handeye_test</code> 仍走 <code>io::CBoard</code>（CAN）</td></tr>
+      <tr><td>重投影验证（可选）</td><td><code>auto_aim_debug_mpc</code> 的 <code>reprojection</code> 窗口（绿框=4 装甲预测）</td><td>2 m / 4 m 装甲绿框贴合四角；旧 <code>calib_test_irayple --mode=grid</code> 已移除；旧的 <code>handeye_test</code> 仍走 <code>io::CBoard</code>（CAN）</td></tr>
     </tbody>
   </table></div>
 
@@ -1411,7 +1430,7 @@ cv::cv2eigen(tvec, p_cam);                // 装甲板原点在相机系下的�
 // 距离约等于 ||tvec||；方向单位向量约等于 tvec / ||tvec||</code></pre>
   <div class="callout warn">
     <span class="t">单位一致性</span>
-    <code>solver.cpp</code> 的装甲尺寸常量用<strong>米</strong>（<code>SMALL_ARMOR_WIDTH = 135e-3</code>、<code>LIGHTBAR_LENGTH = 56e-3</code>），所以运行时 <code>tvec</code> 也是米；而标定程序 <code>calibrate_camera/handeye</code> 的标定板参数是<strong>毫米</strong>（40 mm），所以标定程序里会 <code>/ 1e3</code> 转米。<strong>自己写代码时不要混用。</strong>
+    <code>solver.cpp</code> 的装甲尺寸常量用<strong>米</strong>（<code>SMALL_ARMOR_WIDTH = 135e-3</code>、<code>LIGHTBAR_LENGTH = 56e-3</code>），所以运行时 <code>tvec</code> 也是米；而标定程序 <code>calibrate_camera/handeye</code> 的标定板参数是<strong>毫米</strong>（30 mm），所以标定程序里会 <code>/ 1e3</code> 转米。<strong>自己写代码时不要混用。</strong>
   </div>
   <p>UVL 则是“不直接解 PnP”：把每条灯条拆成 4 维观测 <code>[angle, center_x, center_y, length]</code>，由 EKF 状态投影预测，再用残差修正。它的初始化 <code>Solver::solve_uvl()</code> 用灯条像素长度<strong>比例法</strong>估距离，再对 yaw 做一维搜索让四点重投影误差最小；误差 &gt; 8 px 就认为该帧不可信，跳过。参考 <code>docs/uvl_observation.md</code>。</p>
 
@@ -1736,7 +1755,7 @@ plan.fire = err &lt; spin_fire_thresh_;</code></pre>
   <h3>D. 标定</h3>
   <div class="checklist">
     <label class="check"><input type="checkbox" data-key="d1"><span><b><code>R_gimbal2imubody</code> 已确认</b><span class="hint">转云台看 yaw/pitch/roll 符号与物理运动一致</span></span></label>
-    <label class="check"><input type="checkbox" data-key="d2"><span><b>标定板 10×7、圆心距 40mm、分辨率 1280×1024 一致</b><span class="hint">换板子改 <code>calibration_irayple.yaml</code>（<code>capture_irayple</code> 从 yaml 读尺寸）</span></span></label>
+    <label class="check"><input type="checkbox" data-key="d2"><span><b>标定板 11×8 内角点、方格 30mm、分辨率 1280×1024 一致</b><span class="hint">换板子改 <code>calibration_irayple.yaml</code>（<code>capture_irayple</code> 从 yaml 读尺寸）</span></span></label>
     <label class="check"><input type="checkbox" data-key="d3"><span><b>内参标定重投影误差 &lt; 0.5px 并写入 yaml</b><span class="hint"><code>camera_matrix</code>、<code>distort_coeffs</code>；标定后锁紧镜头</span></span></label>
     <label class="check"><input type="checkbox" data-key="d4"><span><b>外参采集 15–30 组（jpg+txt），四元数来自 MC02/<code>io::Gimbal</code></b><span class="hint">标定板固定，云台多姿态（含 pitch 变化）</span></span></label>
     <label class="check"><input type="checkbox" data-key="d5"><span><b>外参结果的偏角合理、<code>t_camera2gimbal</code> 厘米级且方向正确</b><span class="hint"><code>calibrate_handeye</code> / <code>calibrate_robotworld_handeye</code> 输出注释</span></span></label>
@@ -2023,7 +2042,7 @@ plan.fire = err &lt; spin_fire_thresh_;</code></pre>
     <thead><tr><th>风险</th><th>影响</th><th>缓解措施</th><th>后续改进方向</th></tr></thead>
     <tbody>
       <tr><td>占位标定参数被误用于实弹</td><td>严重打偏/环控异常</td><td>配置顶部注释、第 9 章 Checklist、标定验收门槛</td><td>启动时校验重投影误差/标定版本号，未标定拒绝进入 AUTO_AIM 控制</td></tr>
-      <tr><td>CBoard 采集工具与 MC02 车不匹配（历史）</td><td>旧 <code>capture</code>/<code>handeye_test</code> 不能直接用于 MC02 车</td><td>已新增 <code>capture_irayple</code> / <code>calibrate_irayple</code> / <code>calib_test_irayple</code>（四元数来自 <code>io::Gimbal</code>）与 <code>configs/calibration_irayple.yaml</code></td><td>后续可把旧 CBoard 工具统一改为可配置四元数源；保持 README/指南同步</td></tr>
+      <tr><td>CBoard 采集工具与 MC02 车不匹配（历史）</td><td>旧 <code>capture</code>/<code>handeye_test</code> 不能直接用于 MC02 车</td><td>已新增 <code>capture_irayple</code> / <code>capture_handeye_irayple</code> / <code>calibrate_irayple</code>（四元数来自 <code>io::Gimbal</code>）与 <code>configs/calibration_irayple.yaml</code></td><td>后续可把旧 CBoard 工具统一改为可配置四元数源；保持 README/指南同步</td></tr>
       <tr><td>暗光/光晕导致检测与编号不稳</td><td>漏检、误分类、追踪抖动</td><td><code>relax_type_check</code>、颜色掩码、置信度/阈值现场调参、Tracker 时间确认</td><td>补光/镜头/曝光优化；恢复编号分类；扩充数据训练/微调模型</td></tr>
       <tr><td>配置键无 schema 校验</td><td>拼错键静默走默认值</td><td>以示例 yaml 为真源；启动日志核对</td><td>引入配置 schema 校验与默认值日志</td></tr>
       <tr><td>空气阻力与弹速波动</td><td>远距离 pitch 偏差</td><td>实弹 <code>pitch_offset</code> 补偿；读取 MC02 实际弹速</td><td>引入带阻力迭代弹道模型与弹速滤波</td></tr>
@@ -2056,19 +2075,21 @@ cmake -B build &amp;&amp; cmake --build build -j$(nproc)
 ls -l /dev/serial/by-id/
 ./build/gimbal_mc02_comm_test --config=configs/irayple_mpc.yaml --duration=5
 
-# 标定（iRAYPLE + MC02 专用；完整说明见 3.4 节 / auto_aim_cmd.md 3.5 节）
+# 标定（iRAYPLE + MC02 专用；完整说明见 3.4 节与 docs/irayple_*_calibration.html）
 ./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
-  --output-folder=assets/img_irayple_calib --no-gimbal=true
+  --output-folder=assets/img_irayple_calib --no-gimbal=true \
+  --auto-capture=true --max-images=20 --interval=800 --min-move=12.0
 ./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
   --input-folder=assets/img_irayple_calib --mode=intrinsics
-./build/capture_irayple --config-path=configs/calibration_irayple.yaml \
-  --output-folder=assets/img_irayple_handeye
+./build/capture_handeye_irayple --config-path=configs/calibration_irayple.yaml \
+  --output-folder=assets/img_irayple_handeye \
+  --yaw-span=0.16 --pitch-span=0.12 --yaw-steps=5 --pitch-steps=5
+./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
+  --input-folder=assets/img_irayple_handeye --mode=robotworld
 ./build/calibrate_irayple --config-path=configs/calibration_irayple.yaml \
   --input-folder=assets/img_irayple_handeye --mode=handeye
-./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=board
-./build/calib_test_irayple --config-path=configs/calibration_irayple.yaml --mode=grid
-# 离线检查两份配置是否存在占位值/矩阵非法/参数冲突（不连接相机）
-python3 scripts/check_calibration.py configs/calibration_irayple.yaml configs/irayple_mpc.yaml
+# 实车重投影验证
+./build/auto_aim_debug_mpc configs/irayple_mpc.yaml
 # 旧通用工具（hikrobot/CBoard 链路仍可用）
 ./build/calibrate_camera assets/img_with_q -c configs/calibration.yaml
 ./build/calibrate_handeye assets/img_with_q -c configs/calibration.yaml
@@ -2189,7 +2210,7 @@ baudrate: 921600</code></pre>
       <tr><td>MPC / 轨迹 / 开火 / 小陀螺</td><td><code>tasks/auto_aim/planner/planner.cpp</code></td></tr>
       <tr><td>弹道模型</td><td><code>tools/trajectory.cpp</code></td></tr>
       <tr><td>主程序流程</td><td><code>src/standard_mpc.cpp</code>、<code>src/auto_aim_debug_mpc.cpp</code></td></tr>
-      <tr><td>标定程序</td><td><code>calibration/capture_irayple.cpp</code>、<code>calibrate_irayple.cpp</code>、<code>capture.cpp</code>、<code>calibrate_camera.cpp</code>、<code>calibrate_handeye.cpp</code>、<code>calibrate_robotworld_handeye.cpp</code>；测试 <code>tests/calib_test_irayple.cpp</code>、<code>handeye_test.cpp</code></td></tr>
+      <tr><td>标定程序</td><td><code>calibration/board_detect.hpp</code>、<code>capture_irayple.cpp</code>、<code>capture_handeye_irayple.cpp</code>、<code>calibrate_irayple.cpp</code>、<code>capture.cpp</code>、<code>calibrate_camera.cpp</code>、<code>calibrate_handeye.cpp</code>、<code>calibrate_robotworld_handeye.cpp</code>；测试 <code>handeye_test.cpp</code></td></tr>
       <tr><td>调试工具/日志/曲线</td><td><code>tools/plotter.cpp</code>、<code>tools/recorder.cpp</code>、<code>tools/logger.hpp</code></td></tr>
     </tbody>
   </table></div>
@@ -2270,6 +2291,9 @@ baudrate: 921600</code></pre>
       <tr><td>v1.1</td><td>2026-12-22</td><td>新增第 10 章《系统设计规格》（设计目标、架构契约、数据结构、时序、并发、ADR、异常安全、性能预算、测试验收、风险演进）；增加文档信息表、章节翻页导航、明暗主题、目录搜索、移动端目录、阅读进度条与打印导出</td></tr>
       <tr><td>v1.2</td><td>2026-12-22</td><td>新增 iRAYPLE + MC02 专用标定工具链：<code>capture_irayple</code>（采图+MC02四元数）、<code>calibrate_irayple</code>（intrinsics/handeye/robotworld）、<code>calib_test_irayple</code>（board/grid 测试）与 <code>configs/calibration_irayple.yaml</code>；同步更新部署流程、命令速查与工具说明</td></tr>
       <tr><td>v1.3</td><td>2026-12-22</td><td>标定精度验证与修复：离线标定 PnP 由 IPPE 改为 ITERATIVE + LM（消除平面位姿系统偏差）；新增 <code>scripts/check_calibration.py</code> 离线检查标定参数；同步更新指南与命令文档</td></tr>
+      <tr><td>v1.4</td><td>2026-12-22</td><td>新增专题文档 <code>docs/1.irayple_intrinsics_calibration.html</code> / <code>docs/2.irayple_extrinsics_calibration.html</code>（命令行流程、代码导读、参数调整、光圈/对焦等物理旋钮重标判定、交互式自查）；同步清理 <code>calib_test_irayple</code>/<code>scripts/check_calibration.py</code> 与标定原图，主指南标定章节切到 <code>capture_handeye_irayple</code> + 当前配置</td></tr>
+      <tr><td>v1.5</td><td>2026-12-23</td><td>新增实车手册三篇：<code>docs/3.irayple_runtime_validation.html</code>（实车验证/重投影/偏差定位）、<code>docs/4.irayple_auto_aim_runtime.html</code>（启动关闭/MC02 通讯测试/原始数据解析/监控）、<code>docs/5.irayple_aim_tuning.html</code>（检测/跟踪/MPC/offset/rm_aim_sim 仿真）；按 DFVision Q12-400-30 实物 30 mm 方格修正 <code>square_size_mm</code> 与外参平移（×0.75，|t|≈0.206 m）</td></tr>
+      <tr><td>v1.6</td><td>2026-12-23</td><td>iRAYPLE 手册 5 篇按阅读顺序重命名为 <code>1.</code>～<code>5.</code> 前缀并同步全仓链接；新增系列阅读顺序导航条（1/5～5/5 当前篇高亮）、窄屏胶囊目录、代码复制剪贴板兜底、动态锚点偏移与章节中文序号</td></tr>
     </tbody>
   </table></div>
 </section>

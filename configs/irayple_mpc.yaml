@@ -2,6 +2,12 @@
 # 运行：
 #   ./build/standard_mpc configs/irayple_mpc.yaml
 #   ./build/auto_aim_debug_mpc configs/irayple_mpc.yaml
+# 技术文档：
+#   docs/1.irayple_intrinsics_calibration.html（内参标定）
+#   docs/2.irayple_extrinsics_calibration.html（外参标定）
+#   docs/3.irayple_runtime_validation.html（实车验证与重投影检查）
+#   docs/4.irayple_auto_aim_runtime.html（启动、MC02 联调、数据抓取）
+#   docs/5.irayple_aim_tuning.html（检测/跟踪/MPC/offset 调参与仿真）
 #
 # 使用前必看：
 # 1. enemy_color 按打红方/蓝方修改（"red" / "blue"）。
@@ -140,9 +146,10 @@ camera_matrix: [2086.68221482, 0, 655.011219674, 0, 2086.48582512, 531.283888459
 distort_coeffs: [-0.0820871181787, 0.39117141916, 8.43631632788e-06, 0.000252767348275, 0]
 
 # 手眼外参（robotworld 25 组；相机同理想偏角 yaw 0.81° pitch -1.87° roll 0.57°）
+# 2026-12-23 按实物标定板 30 mm 修正：t = 原 40 mm 解算值 × 30/40 = 0.75（|t|=0.206 m）
 # R_camera2gimbal / t_camera2gimbal 方向约定：p_gimbal = R * p_camera + t
 R_camera2gimbal: [-0.0143728615661, -0.0325661535775, 0.999366232415, -0.99984754749, 0.0103786259759, -0.0140415775566, -0.00991476816802, -0.999415694175, -0.0327103593401]
-t_camera2gimbal: [0.266641662935, -0.00881706406194, 0.0671632189157]
+t_camera2gimbal: [0.199981247201, -0.00661279804645, 0.0503724141868]
 
 #####-----gimbal参数-----#####
 # USB 虚拟串口使用 /dev/serial/by-id 稳定路径（当前 MC02 下位机为 STM32 VCP，
