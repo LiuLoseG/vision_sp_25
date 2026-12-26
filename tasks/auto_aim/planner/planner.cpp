@@ -22,8 +22,16 @@ Planner::Planner(const std::string & config_path)
   decision_speed_ = tools::read<double>(yaml, "decision_speed");
   high_speed_delay_time_ = tools::read<double>(yaml, "high_speed_delay_time");
   low_speed_delay_time_ = tools::read<double>(yaml, "low_speed_delay_time");
+  if (yaml["bullet_speed_fallback"] && yaml["bullet_speed_fallback"].as<double>() > 10.0 &&
+      yaml["bullet_speed_fallback"].as<double>() <= 25.0) {
+    bullet_speed_fallback_ = yaml["bullet_speed_fallback"].as<double>();
+  }
   if (yaml["spin_center_speed"]) spin_center_speed_ = yaml["spin_center_speed"].as<double>();
   if (yaml["spin_fire_thresh"]) spin_fire_thresh_ = yaml["spin_fire_thresh"].as<double>();
+  if (yaml["aim_select"]) {
+    const auto select = yaml["aim_select"].as<std::string>();
+    if (select == "nearest_facing") aim_nearest_facing_ = true;
+  }
 
   setup_yaw_solver(config_path);
   setup_pitch_solver(config_path);
@@ -47,23 +55,12 @@ void Planner::clear_debug_xyza()
   debug_xyza_.reset();
 }
 
-static Eigen::Vector4d tracked_armor(const Target & target)
-{
-  const auto armor_xyza_list = target.armor_xyza_list();
-  if (armor_xyza_list.empty()) throw std::runtime_error("Target has no armor candidates");
-
-  // Tracker::last_id identifies the armor plate matched to the live detection.
-  // Choosing only by nearest range can select a hidden plate on the opposite side
-  // of the robot, producing a large, misleading red reprojection offset.
-  const auto id = std::clamp(target.last_id, 0, static_cast<int>(armor_xyza_list.size()) - 1);
-  return armor_xyza_list[id];
-}
-
 Plan Planner::plan(Target target, double bullet_speed)
 {
   // 0. Check bullet speed
-  if (bullet_speed < 10 || bullet_speed > 25) {
-    bullet_speed = 22;
+  // MCU 占位/无弹时上报 10.0 m/s 也视为无效（<=10），回退到配置的弹速。
+  if (bullet_speed <= 10 || bullet_speed > 25) {
+    bullet_speed = bullet_speed_fallback_;
   }
 
   // 1. Predict fly_time
@@ -95,19 +92,22 @@ Plan Planner::plan(Target target, double bullet_speed)
   }
   const bool center_mode = center_mode_active_;
   Eigen::Vector4d debug_pose;
-  double yaw0;
+  double yaw0 = 0.0, pitch0 = 0.0;
   Trajectory traj;
   Eigen::Vector2d armor_fire_aim(
     std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN());
   try {
-    yaw0 = (center_mode ? aim_center(target, bullet_speed) : aim(target, bullet_speed))(0);
+    const auto aim0 = (center_mode ? aim_center(target, bullet_speed) : aim(target, bullet_speed));
+    yaw0 = aim0(0);
+    pitch0 = aim0(1);
     // The target here corresponds to HALF_HORIZON. Later samples are only
     // trajectory references and must not overwrite the displayed pose.
     if (center_mode) {
       const auto x = target.ekf_x();
       debug_pose << x[0], x[2], x[4], x[6];
     } else {
-      debug_pose = tracked_armor(target);
+      // 射击轨迹当前瞄准的装甲板（README：距离云台最近的板）
+      debug_pose = aim_armor(target);
     }
     traj = get_trajectory(target, yaw0, bullet_speed, center_mode, &armor_fire_aim);
   } catch (const std::exception & e) {
@@ -163,6 +163,20 @@ Plan Planner::plan(Target target, double bullet_speed)
       std::hypot(
         traj(0, fire_col) - yaw_solver_->solution->x(0, fire_col),
         traj(2, fire_col) - pitch_solver_->solution->x(0, fire_col)) < fire_thresh_;
+  }
+  // 红框：把射击轨迹瞄准板按 MPC 规划角与射击轨迹瞄准角之差旋转到“规划瞄准方向”，
+  // 即 MPC 规划轨迹（solution）对应的瞄准点；换板过渡期间随 MPC 平滑移动，不跳变。
+  if (!center_mode) {
+    const double dyaw = tools::limit_rad(plan.yaw - yaw0);
+    const double delev = -(plan.pitch - pitch0);  // 抬头为正的变化量
+    const double c = std::cos(dyaw), s = std::sin(dyaw);
+    const double x = debug_pose[0], y = debug_pose[1];
+    const double d_h = std::hypot(x, y);
+    debug_pose[0] = c * x - s * y;
+    debug_pose[1] = s * x + c * y;
+    debug_pose[2] += d_h * std::tan(delev);
+    // 红框朝向取规划瞄准方向的方位角（正对相机），避免换板时装甲板 yaw 差 90° 引起翻转
+    debug_pose[3] = std::atan2(debug_pose[1], debug_pose[0]);
   }
   set_debug_xyza(debug_pose);
   return plan;
@@ -234,9 +248,37 @@ void Planner::setup_pitch_solver(const std::string & config_path)
     yaml["mpc_max_iter"] ? yaml["mpc_max_iter"].as<int>() : 10;
 }
 
+Eigen::Vector4d Planner::aim_armor(const Target & target) const
+{
+  const auto armor_xyza_list = target.armor_xyza_list();
+  if (armor_xyza_list.empty()) throw std::runtime_error("Target has no armor candidates");
+
+  // README 4.2/4.4：yaw_target(t) 取距离云台最近的装甲板（4 装甲自转时即正面最靠近
+  // 相机的那块）。未来换板会体现在射击轨迹 yaw_target(t + t_fly) 中，由 TinyMPC
+  // 按 max_yaw_acc 做“提前减速”过渡，而不是在换板瞬间跳变。
+  Eigen::Vector4d best = armor_xyza_list.front();
+  double min_dist = best.head<2>().norm();
+  bool found_facing = !aim_nearest_facing_;
+  for (const auto & xyza : armor_xyza_list) {
+    const double dist = xyza.head<2>().norm();
+    if (aim_nearest_facing_) {
+      // 额外要求板面朝向相机（仿真多板 UVL 用）：cos(yaw)*x + sin(yaw)*y > 0
+      const double facing = std::cos(xyza[3]) * xyza[0] + std::sin(xyza[3]) * xyza[1];
+      if (facing <= 0.0) continue;
+    }
+    if (dist < min_dist || !found_facing) {
+      min_dist = dist;
+      best = xyza;
+      found_facing = true;
+    }
+  }
+  return best;
+}
+
 Eigen::Matrix<double, 2, 1> Planner::aim(const Target & target, double bullet_speed)
 {
-  const Eigen::Vector3d xyz = tracked_armor(target).head<3>();
+  const Eigen::Vector4d xyza = aim_armor(target);
+  const Eigen::Vector3d xyz = xyza.head<3>();
   const double min_dist = xyz.head<2>().norm();
 
   auto azim = std::atan2(xyz.y(), xyz.x());

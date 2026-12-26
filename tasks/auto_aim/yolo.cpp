@@ -35,6 +35,16 @@ std::list<Armor> YOLO::detect(const cv::Mat & img, int frame_count)
   return yolo_->detect(img, frame_count);
 }
 
+void YOLO::start_detect(const cv::Mat & img, int frame_count)
+{
+  yolo_->start_detect(img, frame_count);
+}
+
+std::list<Armor> YOLO::finish_detect(const cv::Mat & img, int frame_count)
+{
+  return yolo_->finish_detect(img, frame_count);
+}
+
 std::list<Armor> YOLO::postprocess(
   double scale, cv::Mat & output, const cv::Mat & bgr_img, int frame_count)
 {

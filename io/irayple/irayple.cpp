@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -289,16 +290,20 @@ bool convert_to_bgr(IMV_HANDLE handle, const IMV_Frame & frame, cv::Mat & img)
 }
 }  // namespace
 
-Irayple::Irayple(double exposure_ms, double gain, const std::string & serial, double frame_rate)
+Irayple::Irayple(
+  double exposure_ms, double gain, const std::string & serial, double frame_rate,
+  bool timestamp_compensation)
 : exposure_us_(exposure_ms * 1e3),
   gain_(gain),
   frame_rate_(frame_rate),
   serial_(serial),
+  timestamp_compensation_(timestamp_compensation),
   queue_(1)
 {
   tools::logger()->info(
-    "[iRAYPLE] 初始化：exposure={}ms gain={}dB frame_rate={}fps serial=\"{}\"", exposure_ms, gain,
-    frame_rate, serial);
+    "[iRAYPLE] 初始化：exposure={}ms gain={}dB frame_rate={}fps serial=\"{}\" "
+    "timestamp_compensation={}",
+    exposure_ms, gain, frame_rate, serial, timestamp_compensation);
   daemon_thread_ = std::thread{[this] { daemon_loop(); }};
 }
 
@@ -491,6 +496,13 @@ void Irayple::capture_loop()
   int consecutive_bad = 0;
   IMV_Frame frame{};
 
+  // 采集侧性能统计（SP_PERF_LOG=1 时每 2s 打印一次），用于区分相机真实帧率与主循环处理帧率
+  const bool perf_log = std::getenv("SP_PERF_LOG") != nullptr;
+  auto stat_time = std::chrono::steady_clock::now();
+  int stat_frames = 0;
+  double recv_us_sum = 0.0, recv_us_max = 0.0, ts_delta_sum = 0.0;
+  uint64_t last_ts = 0;
+
   while (!capture_quit_ && !daemon_quit_) {
     const int ret = IMV_GetFrame(handle_, &frame, kFrameTimeoutMs);
     if (ret != IMV_OK) {
@@ -509,12 +521,39 @@ void Irayple::capture_loop()
     }
     consecutive_timeouts = 0;
 
-    // 与 HikRobot / MindVision 一致：时间戳取“拿到帧”的时刻
-    const auto timestamp = std::chrono::steady_clock::now();
+    // 时间戳默认取“拿到帧”的时刻；开启补偿时回推到曝光中点：
+    // 传输结束≈收到帧时刻，因此曝光中点 = now - recvFrameTime - exposure/2。
+    // 注意：recvFrameTime 在 SDK 中单位是微秒；异常大值（未填充/异常）做上限保护。
     const auto & info = frame.frameInfo;
+    auto timestamp = std::chrono::steady_clock::now();
+    if (timestamp_compensation_) {
+      const double recv_us = std::min(static_cast<double>(info.recvFrameTime), 50000.0);
+      const double exp_us = std::min(exposure_us_, 50000.0);
+      timestamp -= std::chrono::microseconds(static_cast<int64_t>(recv_us + exp_us * 0.5));
+    }
 
     bool ok = info.status == 0;
     if (!ok) tools::logger()->debug("[iRAYPLE] 丢弃异常帧 status={}", info.status);
+
+    if (perf_log && ok) {
+      ++stat_frames;
+      recv_us_sum += info.recvFrameTime;
+      recv_us_max = std::max(recv_us_max, static_cast<double>(info.recvFrameTime));
+      if (last_ts != 0) ts_delta_sum += static_cast<double>(info.timeStamp - last_ts);
+      last_ts = info.timeStamp;
+      const auto stat_now = std::chrono::steady_clock::now();
+      const double stat_dt = std::chrono::duration<double>(stat_now - stat_time).count();
+      if (stat_dt >= 2.0) {
+        tools::logger()->info(
+          "[iRAYPLE] capture {:.1f}fps recvFrameTime avg {:.0f}us max {:.0f}us "
+          "timeStampDelta avg {:.0f}",
+          stat_frames / stat_dt, recv_us_sum / stat_frames, recv_us_max,
+          last_ts != 0 ? ts_delta_sum / stat_frames : 0.0);
+        stat_time = stat_now;
+        stat_frames = 0;
+        recv_us_sum = recv_us_max = ts_delta_sum = 0.0;
+      }
+    }
 
     cv::Mat img;
     if (ok) {

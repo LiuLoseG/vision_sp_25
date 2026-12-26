@@ -3,9 +3,13 @@
 #include <atomic>
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <limits>
+#include <mutex>
+#include <optional>
 #include <nlohmann/json.hpp>
 #include <opencv2/opencv.hpp>
 #include <thread>
@@ -54,19 +58,26 @@ double corner_rms(const Quad & a, const Quad & b)
 void draw_reprojection(
   cv::Mat & img, const auto_aim::Solver & solver, const auto_aim::Target & target,
   const std::list<auto_aim::Armor> & armors, const std::optional<Eigen::Vector4d> & aim,
-  bool debug, bool log_frame, int frame, const std::string & state)
+  bool debug, bool log_frame, int frame, const std::string & state, double scale = 1.0)
 {
   const auto project = [&](const Eigen::Vector4d & pose) {
     return solver.reproject_armor(pose.head<3>(), pose[3], target.armor_type, target.name);
+  };
+  const auto to_disp = [scale](const Quad & q) {
+    Quad out;
+    out.reserve(q.size());
+    for (const auto & p : q) out.push_back(p * static_cast<float>(scale));
+    return out;
   };
   const auto poses = target.armor_xyza_list();
   const auto id = target.last_id;
   if (id < 0 || id >= static_cast<int>(poses.size())) return;
   const auto tracked = project(poses[id]);
   for (int i = 0; i < static_cast<int>(poses.size()); ++i) {
-    if (i != id) tools::draw_points(img, project(poses[i]), {255, 255, 0}, 1);
+    if (i != id) tools::draw_points(img, to_disp(project(poses[i])), {255, 255, 0}, 1);
   }
-  tools::draw_points(img, tracked, {0, 255, 0}, 3);
+  tools::draw_points(img, to_disp(tracked), {0, 255, 0}, scale < 0.75 ? 2 : 3);
+  // 红框 = planner.debug_xyza：MPC 规划轨迹的瞄准点（把射击轨迹瞄准板按 MPC 规划角旋转）
   const auto predicted = aim ? project(*aim) : Quad{};
 
   // One line per observation so metrics from different plates cannot mix.
@@ -74,7 +85,7 @@ void draw_reprojection(
   for (const auto & armor : armors) {
     if (armor.name != target.name || armor.type != target.armor_type || armor.points.size() != 4)
       continue;
-    tools::draw_points(img, armor.points, {0, 255, 255}, 1);
+    tools::draw_points(img, to_disp(armor.points), {0, 255, 255}, 1);
     if (!debug) continue;
     const auto & object = auto_aim::Solver::armor_points(armor.type);
     cv::Vec3d rvec, tvec;
@@ -82,7 +93,8 @@ void draw_reprojection(
                       rvec, tvec, false, cv::SOLVEPNP_IPPE) || !(tvec[2] > 0)) continue;
     Quad fit;
     cv::projectPoints(object, rvec, tvec, solver.camera_matrix(), solver.distort_coeffs(), fit);
-    for (const auto & pt : fit) tools::draw_point(img, pt, {255, 0, 255}, 2);
+    for (const auto & pt : to_disp(fit))
+      tools::draw_point(img, pt, {255, 0, 255}, scale < 0.75 ? 1 : 2);
     if (!log_frame) continue;
     cv::Mat rotation;
     cv::Rodrigues(rvec, rotation);
@@ -102,7 +114,7 @@ void draw_reprojection(
       corner_rms(fit, armor.points), ypr[0], ypr[1], ypr[2], poses[id][3], measured.x,
       measured.y, frame, observation++, state);
   }
-  if (!predicted.empty()) tools::draw_points(img, predicted, {0, 0, 255}, 1);
+  if (!predicted.empty()) tools::draw_points(img, to_disp(predicted), {0, 0, 255}, 1);
 }
 }  // namespace
 
@@ -139,10 +151,16 @@ int main(int argc, char * argv[])
   cv::namedWindow("detection", win_flags);
   cv::namedWindow("reprojection", win_flags);
   cv::moveWindow("detection", 0, 40);
-  cv::moveWindow("reprojection", 1260, 40);
+  cv::moveWindow("reprojection", 660, 40);
 
-  tools::ThreadSafeQueue<std::optional<auto_aim::Target>, true> target_queue(1);
-  target_queue.push(std::nullopt);
+  // 最新目标快照 + 代号：主循环每帧发布并立即唤醒规划线程，新检测结果不用等
+  // 规划线程 10ms 周期；无新帧时仍按 10ms 超时重规划（目标按时间外推），
+  // 保证向 MCU 下发的指令流在相机帧率不足时仍保持 ~100Hz 连续。
+  std::mutex target_mutex;
+  std::condition_variable target_cv;
+  std::optional<auto_aim::Target> latest_target;
+  std::chrono::steady_clock::time_point latest_target_time;
+  uint64_t target_generation = 0;
 
   std::atomic<bool> quit = false;
   auto plan_thread = std::thread([&]() {
@@ -156,10 +174,37 @@ int main(int argc, char * argv[])
         tools::logger()->info("[Monitor] 记录 MPC 输出到 {}", path);
     }
 
+    uint64_t seen_generation = 0;
+    auto perf_time = t0;
+    int plan_count = 0;
+    double plan_ms_sum = 0.0, plan_ms_max = 0.0, age_ms_sum = 0.0;
+
     while (!quit) {
-      auto target = target_queue.front();
+      std::optional<auto_aim::Target> target;
+      std::chrono::steady_clock::time_point target_time;
+      {
+        std::unique_lock<std::mutex> lock(target_mutex);
+        target_cv.wait_for(lock, 10ms, [&] {
+          return quit.load() || target_generation != seen_generation;
+        });
+        if (quit) break;
+        seen_generation = target_generation;
+        target = latest_target;
+        target_time = latest_target_time;
+      }
+
       auto gs = gimbal.state();
+      const auto plan_start = std::chrono::steady_clock::now();
       auto plan = planner.plan(target, gs.bullet_speed);
+      const auto plan_end = std::chrono::steady_clock::now();
+      const double plan_ms =
+        std::chrono::duration<double, std::milli>(plan_end - plan_start).count();
+      plan_ms_sum += plan_ms;
+      plan_ms_max = std::max(plan_ms_max, plan_ms);
+      ++plan_count;
+      if (target.has_value()) {
+        age_ms_sum += std::chrono::duration<double, std::milli>(plan_start - target_time).count();
+      }
 
       if (!no_control) {
         gimbal.send(
@@ -229,12 +274,21 @@ int main(int argc, char * argv[])
       plotter.plot(data);
       if (csv.is_open()) csv << data.dump() << '\n';
 
-      std::this_thread::sleep_for(10ms);
+      const auto perf_now = std::chrono::steady_clock::now();
+      const double perf_dt = std::chrono::duration<double>(perf_now - perf_time).count();
+      if (perf_dt >= 1.0 && std::getenv("SP_PERF_LOG") != nullptr) {
+        if (plan_count > 0) {
+          tools::logger()->info(
+            "[Perf] plan {:.1f}Hz compute avg {:.2f}ms max {:.2f}ms target_age avg {:.1f}ms",
+            plan_count / perf_dt, plan_ms_sum / plan_count, plan_ms_max, age_ms_sum / plan_count);
+        }
+        perf_time = perf_now;
+        plan_count = 0;
+        plan_ms_sum = plan_ms_max = age_ms_sum = 0.0;
+      }
     }
   });
 
-  cv::Mat img;
-  std::chrono::steady_clock::time_point t;
   std::string last_tracker_state = "lost";
   auto last_tracker_log = std::chrono::steady_clock::now() - 5s;
   auto last_reprojection_log = std::chrono::steady_clock::now() - 2s;
@@ -243,62 +297,169 @@ int main(int argc, char * argv[])
   int frame = 0, last_frame = 0;
   double fps = 0.0;
   auto last_update = std::chrono::steady_clock::now();
-  while (!exiter.exit()) {
-    camera.read(img, t);
-    auto q = gimbal.q(t);
 
+  // 两帧流水：上一帧的“等待推理+后处理”与当前帧推理重叠。
+  // 单 InferRequest 顺序：读新帧 → 等上一帧结果 → 对当前帧发起异步推理 → 处理/显示上一帧。
+  cv::Mat prev_img;
+  std::chrono::steady_clock::time_point prev_t;
+  int prev_frame = 0;
+  bool has_prev = false;
+
+  // 调试窗口半尺寸显示：1280x1024 全尺寸 imshow 在软件渲染下非常慢
+  constexpr double kDisplayScale = 0.5;
+  cv::Mat disp_base, det_disp, reproj_disp;
+
+  // 主循环分段耗时统计（1s 窗口）：定位相机/推理/跟踪/显示瓶颈
+  const auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
+  auto perf_last = std::chrono::steady_clock::now();
+  auto last_cam_t = std::chrono::steady_clock::now();
+  int perf_frames = 0;
+  double acc_read = 0.0, acc_start = 0.0, acc_finish = 0.0, acc_q = 0.0;
+  double acc_track = 0.0, acc_draw = 0.0, acc_show = 0.0, acc_cam_dt = 0.0;
+
+  while (!exiter.exit()) {
+    const auto iter_start = std::chrono::steady_clock::now();
+
+    // 1) 取相机最新帧（rotate_180 在此完成），上一帧的推理仍在后台运行
+    cv::Mat cur_img;
+    std::chrono::steady_clock::time_point cur_t;
+    camera.read(cur_img, cur_t);
+    const auto after_read = std::chrono::steady_clock::now();
+
+    // 2) 等上一帧推理完成，随后立即发起当前帧异步推理，让推理与上一帧的显示重叠
+    std::list<auto_aim::Armor> armors;
+    std::chrono::steady_clock::time_point after_finish = after_read;
+    if (has_prev) {
+      armors = yolo.finish_detect(prev_img, prev_frame);
+      after_finish = std::chrono::steady_clock::now();
+    }
+    yolo.start_detect(cur_img, ++frame);
+    const auto after_start = std::chrono::steady_clock::now();
+
+    if (!has_prev) {
+      prev_img = cur_img;
+      prev_t = cur_t;
+      prev_frame = frame;
+      last_cam_t = cur_t;
+      has_prev = true;
+      continue;
+    }
+
+    // 3) 用“上一帧”的时间戳与云台姿态做跟踪/解算，时间基准保持一致
+    auto q = gimbal.q(prev_t);
     solver.set_R_gimbal2world(q);
-    auto armors = yolo.detect(img, ++frame);
+    const auto after_q = std::chrono::steady_clock::now();
+
     const auto now = std::chrono::steady_clock::now();
     if (now - last_update >= 1s) {
-      fps = (frame - last_frame) / std::chrono::duration<double>(now - last_update).count();
-      last_frame = frame;
+      fps = (prev_frame - last_frame) / std::chrono::duration<double>(now - last_update).count();
+      last_frame = prev_frame;
       last_update = now;
     }
-    const auto status = fmt::format("#{}  {:.1f} FPS{}", frame, fps, no_control ? "  OBSERVE" : "");
-    auto detection = img.clone();
-    tools::draw_text(detection, status, {12, 30}, {255, 255, 255}, 0.7);
+    const auto status =
+      fmt::format("#{}  {:.1f} FPS{}", prev_frame, fps, no_control ? "  OBSERVE" : "");
+
+    // 4) 半尺寸显示：detection 窗口
+    cv::resize(prev_img, disp_base, cv::Size(), kDisplayScale, kDisplayScale, cv::INTER_LINEAR);
+    det_disp = disp_base.clone();
+    tools::draw_text(det_disp, status, {6, 16}, {255, 255, 255}, 0.5, 1);
     for (const auto & armor : armors) {
-      tools::draw_points(detection, armor.points, {0, 255, 0});
+      Quad pts;
+      pts.reserve(armor.points.size());
+      for (const auto & p : armor.points) pts.push_back(p * static_cast<float>(kDisplayScale));
+      tools::draw_points(det_disp, pts, {0, 255, 0}, 1);
       const auto label = fmt::format(
         "{:.2f} {} {} {}", armor.confidence, auto_aim::COLORS[armor.color],
         auto_aim::ARMOR_NAMES[armor.name], auto_aim::ARMOR_TYPES[armor.type]);
-      tools::draw_text(detection, label, armor.center + cv::Point2f(0, -32), {0, 255, 0}, 0.7);
+      tools::draw_text(
+        det_disp, label,
+        armor.center * static_cast<float>(kDisplayScale) + cv::Point2f(0, -12), {0, 255, 0}, 0.45,
+        1);
     }
-    cv::imshow("detection", detection);
-    auto targets = tracker.track(armors, t);
+    cv::imshow("detection", det_disp);
+    const auto after_det_draw = std::chrono::steady_clock::now();
+
+    // 5) 跟踪 + 发布最新目标（立即唤醒 MPC 规划线程）
+    auto targets = tracker.track(armors, prev_t);
     const auto tracker_state = tracker.state();
     if (tracker_state != last_tracker_state) {
-      const auto now = std::chrono::steady_clock::now();
+      const auto log_now = std::chrono::steady_clock::now();
       // temp_lost <-> tracking 抖动时限制日志频率，避免刷屏
-      if (tracker_state == "lost" || now - last_tracker_log > 1s) {
+      if (tracker_state == "lost" || log_now - last_tracker_log > 1s) {
         tools::logger()->info("[Tracker] state: {} -> {}", last_tracker_state, tracker_state);
-        last_tracker_log = now;
+        last_tracker_log = log_now;
       }
       last_tracker_state = tracker_state;
     }
-    if (!targets.empty())
-      target_queue.push(targets.front());
-    else
-      target_queue.push(std::nullopt);
+    {
+      // 发布最新目标并立即唤醒规划线程
+      std::lock_guard<std::mutex> lock(target_mutex);
+      if (!targets.empty())
+        latest_target = targets.front();
+      else
+        latest_target = std::nullopt;
+      latest_target_time = std::chrono::steady_clock::now();
+      ++target_generation;
+    }
+    target_cv.notify_one();
+    const auto after_track = std::chrono::steady_clock::now();
 
+    // 6) 半尺寸显示：reprojection 窗口
+    reproj_disp = disp_base.clone();
     if (!targets.empty()) {
       const bool log_frame = debug && now - last_reprojection_log >= 1s;
       if (log_frame) last_reprojection_log = now;
-      draw_reprojection(img, solver, targets.front(), armors, planner.debug_xyza_snapshot(),
-                        debug, log_frame, frame, tracker_state);
+      draw_reprojection(reproj_disp, solver, targets.front(), armors,
+                        planner.debug_xyza_snapshot(), debug, log_frame, prev_frame, tracker_state,
+                        kDisplayScale);
     }
-    tools::draw_text(img, status + "  " + tracker_state, {12, 30}, {255, 255, 255}, 0.7);
     tools::draw_text(
-      img, std::string("green=tracked  yellow=detected  cyan=other model  red=prediction") +
-             (debug ? "  magenta=PnP corners" : ""),
-      {12, 60}, {255, 255, 255}, 0.65);
-    cv::imshow("reprojection", img);
-    auto key = cv::waitKey(1);
+      reproj_disp, status + "  " + tracker_state, {6, 16}, {255, 255, 255}, 0.5, 1);
+    tools::draw_text(
+      reproj_disp,
+      std::string("green=tracked  yellow=model  cyan=detected  red=MPC aim plate") +
+        (debug ? "  magenta=PnP corners" : ""),
+      {6, 32}, {255, 255, 255}, 0.4, 1);
+    const auto after_reproj_draw = std::chrono::steady_clock::now();
+    cv::imshow("reprojection", reproj_disp);
+    // pollKey 非阻塞处理 GUI 事件，省去 waitKey(1) 每帧至少 1ms 的等待
+    auto key = cv::pollKey();
+    const auto after_show = std::chrono::steady_clock::now();
     if (key == 'q') break;
+
+    // 7) 轮转：当前帧成为下一轮的“上一帧”
+    prev_img = cur_img;
+    prev_t = cur_t;
+    prev_frame = frame;
+
+    ++perf_frames;
+    acc_read += ms(after_read - iter_start);
+    acc_start += ms(after_start - after_finish);
+    acc_finish += ms(after_finish - after_read);
+    acc_q += ms(after_q - after_start);
+    acc_track += ms(after_track - after_det_draw);
+    acc_draw += ms(after_det_draw - after_q) + ms(after_reproj_draw - after_track);
+    acc_show += ms(after_show - after_reproj_draw);
+    acc_cam_dt += ms(prev_t - last_cam_t);
+    last_cam_t = prev_t;
+    const double perf_dt = std::chrono::duration<double>(after_show - perf_last).count();
+    if (perf_dt >= 1.0 && perf_frames > 0 && std::getenv("SP_PERF_LOG") != nullptr) {
+      tools::logger()->info(
+        "[Perf] main {:.1f}fps cam_dt {:.1f}ms | read {:.1f} finish {:.1f} start {:.1f} q {:.1f} "
+        "track {:.1f} draw {:.1f} show {:.1f} | armors {} state {}",
+        perf_frames / perf_dt, acc_cam_dt / perf_frames, acc_read / perf_frames,
+        acc_finish / perf_frames, acc_start / perf_frames, acc_q / perf_frames,
+        acc_track / perf_frames, acc_draw / perf_frames, acc_show / perf_frames, armors.size(),
+        tracker_state);
+      perf_last = after_show;
+      perf_frames = 0;
+      acc_read = acc_start = acc_finish = acc_q = acc_track = acc_draw = acc_show = acc_cam_dt =
+        0.0;
+    }
   }
 
   quit = true;
+  target_cv.notify_all();
   if (plan_thread.joinable()) plan_thread.join();
   if (!no_control) gimbal.send(false, false, 0, 0, 0, 0, 0, 0);
 

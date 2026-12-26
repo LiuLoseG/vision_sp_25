@@ -318,6 +318,10 @@ int Target::match_uvl(const Armor & armor, const UvlModel & model, double * out_
 
   for (std::size_t k = 0; k < candidate_num; k++) {
     const int id = visible[k].second;
+    // 初始化后的前几帧状态里 v/w 还是 0，对快速平移+自转的目标预测误差很大：
+    // 此时只能继续匹配初始化用的同一块板（last_id），否则容易把代价略低的
+    // 相邻/背面板误关联进来，一次错误更新就能把 w 从 0 拉到 -30 rad/s。
+    if (initializing && id != last_id) continue;
     const auto pred = model.project_armor(ekf_.x, id);
 
     cv::Point2f pred_center(0, 0), meas_center(0, 0);
@@ -417,10 +421,14 @@ bool Target::update_uvl_light(
   }
 
   // 单条灯条的新息卡方门控：匹配代价通过但和当前预测严重冲突的观测（常见于误检/错误
-  // 编号）如果放进去会把状态直接拉飞。χ²(4) 99.99% 约 23.5；这里留足余量取 300，
-  // 只拦明显离谱的观测，避免快速运动时把正常更新也误杀。
-  constexpr double MAX_UVL_NIS = 300.0;
-  if (!std::isfinite(nis) || nis > MAX_UVL_NIS) {
+  // 编号）如果放进去会把状态直接拉飞。χ²(4) 99.99% 约 23.5；实测正常跟踪（含跳板、
+  // 6rad/s 自转）NIS 最大 ~7，取 50 留余量。原 300 会放进 NIS=228 的错误观测，
+  // 一帧就把 w 拉到 -32 rad/s。
+  // 初始化前几帧状态里 v/w 还是 0、预测残差天然偏大（实测首帧 NIS 可达 ~80~120），
+  // 此时放宽到 300；且 match 阶段已把候选限制为 last_id 同一块板，不会误关联。
+  const bool initializing = (update_count_ < 3) && !jumped;
+  const double max_nis = initializing ? 300.0 : 50.0;
+  if (!std::isfinite(nis) || nis > max_nis) {
     tools::logger()->debug(
       "[Target] UVL light rejected by NIS: {:.1f} (id={} {})", nis, id, is_left ? "L" : "R");
     return false;

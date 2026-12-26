@@ -356,7 +356,9 @@ int run(int argc, char * argv[])
         latest_targets.clear();
       }
       if (Clock::now() - last_command > kIdleStopPeriod) {
-        sim.send(false, false, 0.0, 0.0);
+        // 丢目标后不要停在随手位置：缓慢回中（yaw=0、pitch≈俯角 4°）找目标。
+        // 否则云台冻结在上一姿态，目标移出 FOV 后永远无法重新捕获。
+        sim.send(true, false, 0.0, 0.066, 0.0, 0.0, 0.0, 0.0);
         last_command = Clock::now();
       }
       std::this_thread::sleep_for(1ms);

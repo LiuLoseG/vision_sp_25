@@ -79,14 +79,22 @@ exposure_ms: 10.0
 gain: 1.0
 serial: "DG00851DAK00059"
 frame_rate: 92.0 # 千兆网口上限 92fps（实测约 86fps）；若丢包可降到 80
+# 时间戳补偿：把帧时间戳从“PC 收到帧”回推到曝光中点（减去 GigE 传输 recvFrameTime
+# ≈11ms 与半曝光 5ms），让 EKF 观测时间、云台四元数插值对齐真实成像时刻；
+# 否则高速目标/云台运动时会多出约 16ms 的系统性滞后（打转靶提前量偏小）。
+timestamp_latency_compensation: true
 
 #####-----tracker参数-----#####
 # 检测有间歇性漏帧时，5 帧连续命中几乎无法达成（日志中 detecting -> lost 大量
 # 出现），改为 3 帧确认 + 允许确认期间最多 2 帧漏检。
 min_detect_count: 3
 max_detect_miss_count: 2
-# 帧计数在 30~90fps 下对应 0.3~0.8s，25 帧可跨过短暂遮挡/漏检又不至于过度外推。
-max_temp_lost_count: 25
+# 主循环实际 ~65-70fps：25 帧只有 ~0.36s。靶车单块装甲板灯条异常/短时遮挡时，
+# 会很快走到 lost -> PC 发 mode=0 -> 下位机进入 Gimbal_Auto_Scan，该分支会把
+# small_yaw/small_pitch 目标置 0；重新捕获后再打回原角度，表现为 pitch 冲击大、
+# yaw 跟踪幅度被削掉。提到 60 帧（≈0.86s，与原 25 帧@28fps 等效），让 EKF 预测
+# 跨过单块板的漏检窗口，不触发 mode=0。
+max_temp_lost_count: 60
 outpost_max_temp_lost_count: 75
 # 当前 PnP 观测噪声较大（占位内参/外参），关闭 CA 加速度状态并收紧 EKF 过程噪声：
 # 默认 100/400/200 + CA 会让速度/角速度 w/加速度随机游走，导致预测装甲板和红框
@@ -130,6 +138,8 @@ pitch_offset: 0 # degree，实车按弹着点微调（standard3 参考值 6.5）
 comming_angle: 55 # degree
 leaving_angle: 20 # degree
 decision_speed: 7 # rad/s
+# 瞄准板选择按 README 轨迹视角：每个预测时刻取距离云台最近的装甲板（默认，不设 aim_select），
+# 换板会在射击轨迹中提前出现，由 TinyMPC 按 max_yaw_acc 提前减速平滑过渡。
 high_speed_delay_time: 0.0 # s
 low_speed_delay_time: 0.0 # s
 
@@ -162,12 +172,22 @@ com_port: "/dev/serial/by-id/usb-STMicroelectronics_STM32_Virtual_ComPort_386C33
 # 固定使用 mc02 协议（0x5A 帧头；mc02→pc cmd_id=0x01，pc→mc02 cmd_id=0x11）
 # USB 虚拟串口波特率通常不敏感；若为 USB-UART 请按实际波特率修改
 baudrate: 921600
+# 新车主控固件 Flod_Gimbal 当前直接把 PC 下发的 pitch 当作 IMU roll（抬头为正）使用，
+# 而协议约定控制 pitch 抬头为负（旧车 Flod_Camellia 固件在入端做了取反）。
+# 结果：PC 想抬头补偿弹道下坠，云台反而低头一路顶到限位（pitch 发散/镜头朝天花板）。
+# 下面的开关让 PC 侧对 pitch/vel/acc 取反以适配当前固件；
+# 若已修复并按协议在固件入端取反，请改成 false（或删掉本项）。
+mc02_pitch_inverted: true
 # 可选：把原始 mc02 串口收发数据转储到该目录（rx.bin / tx.bin）
 # 也可用环境变量覆盖：MC02_DUMP_DIR=/tmp/mc02 ./build/standard_mpc configs/new_car_mpc.yaml
 # mc02_dump_dir: "/tmp/mc02"
 
 #####-----planner（MPC）参数-----#####
 fire_thresh: 0.0035
+# 下位机 Flod_Gimbal 目前固定上报 bullet_speed=10.0（占位值，实际弹速约 15~20 m/s）。
+# Planner 把 <=10 或 >25 视为无效，使用本回退弹速（飞行时间/重力补偿/提前量）。
+# 实际弹速标定后也可以把下位机 robot_decision.cpp 改成真实值，届时本项不生效。
+bullet_speed_fallback: 18.0
 
 # 1) 使用 TinyMPC 投影后的可行解输出；ADMM 迭代 50 次让加速度约束真正收敛
 #    （默认 10 次时 plan_yaw_acc 会超过 max_yaw_acc 1.2 倍左右）。

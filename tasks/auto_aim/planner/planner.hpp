@@ -54,11 +54,18 @@ private:
   double pitch_offset_;
   double fire_thresh_;
   double low_speed_delay_time_, high_speed_delay_time_, decision_speed_;
+  // 下位机上报弹速无效（<=10 或 >25，常见于固件写死 10.0 占位）时使用的回退弹速。
+  double bullet_speed_fallback_ = 22.0;
   // 高速自转目标（小陀螺）策略：|w| 超过阈值时瞄准旋转中心，
   // 并在某块装甲板预测方位与规划朝向重合时开火，避免云台随装甲板
   // 切换左右快速摆动。spin_center_speed_ <= 0 时关闭该策略。
   double spin_center_speed_ = 0.0;
   double spin_fire_thresh_ = 0.045;
+  // 瞄准板选择策略（README 轨迹视角）：yaw_target(t) 取距离云台最近的装甲板；
+  // 4 装甲自转时未来换板会出现在射击轨迹 yaw_target(t + t_fly) 中，由 TinyMPC
+  // 按 max_yaw_acc 做“提前减速”过渡。aim_select: nearest_facing 额外要求板面
+  // 朝前（仿真多板 UVL 用）。
+  bool aim_nearest_facing_ = false;
   // 中心瞄准模式状态（滞回）：进入后要等到 |w| 跌回 0.75 倍阈值才退出，
   // 避免 w 在阈值附近抖动时云台在“逐板跟踪/中心瞄准”间反复切换。
   bool center_mode_active_ = false;
@@ -69,6 +76,7 @@ private:
   void setup_yaw_solver(const std::string & config_path);
   void setup_pitch_solver(const std::string & config_path);
 
+  Eigen::Vector4d aim_armor(const Target & target) const;
   Eigen::Matrix<double, 2, 1> aim(const Target & target, double bullet_speed);
   Eigen::Matrix<double, 2, 1> aim_center(const Target & target, double bullet_speed) const;
   Trajectory get_trajectory(

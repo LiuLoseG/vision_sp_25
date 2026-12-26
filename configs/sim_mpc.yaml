@@ -105,6 +105,12 @@ max_temp_lost_count: 25
 outpost_max_temp_lost_count: 75
 # 图像中心像素坐标（跟踪器优先选择靠近中心的装甲板）
 image_center: [720, 540]
+# 仿真四装甲靶的安装半径（旋转中心到装甲板中心，m）。
+# rm_aim_sim presets.gd: infantry_*_2026 默认 extent=0.55 → radius_for_extent
+# ≈ 0.24807（state.json truth 里 id0/2 中心 x=4±0.2481 可验证）。
+# 缺省（不写）时 tracker 用 0.2，半径偏差 ~5cm 会让跳板预测偏 20px+，UVL 跳板
+# 瞬间匹配到背面隐藏板 → NIS 拒绝 → 状态被拉飞（combined/combined_hard 间歇发散）。
+four_armor_radius: 0.248
 
 #####-----观测模型参数-----#####
 # pnp = 每帧 solvePnP 后对位姿滤波；uvl = 图像灯条 UVL 观测（无 PnP）。
@@ -118,7 +124,12 @@ observation: uvl
 ekf_ca: true
 ekf_acc_var: 100
 ekf_omega_acc_var: 50
-ekf_jerk_var: 200
+# CA 模型的 jerk 过程噪声（x/y 加速度机动性）。平移靶 profile 是梯形速度曲线
+# （6m/s² 加减速段来回切换），原 200 在加速度阶跃处估计明显滞后 → 0.19s 飞行
+# 时间预测差 0.5·Δa·t² 可达 10cm，脱靶集中在加减速段（实测 1.2~1.8m/s 段
+# 命中率仅 48%，匀速段 81%）。200→5000 后平移 2m/s 75.8%→80.3%，自转 98.0%、
+# 复合 94.2% 无退化；20000 会让自转初始化失锁（0%），不要设那么大。
+ekf_jerk_var: 5000
 
 uvl:
   sigma_px_by_length: 0.1        # 灯条中心像素噪声 = 比例 * 灯条像素长度
@@ -184,6 +195,11 @@ pitch_kd: 0
 
 #####-----planner（MPC）参数（实车校准值）-----#####
 fire_thresh: 0.0035
+# 瞄准板选择：实车默认瞄准 tracker 最近匹配的板（Target::last_id），单板 PnP 时
+# 不会瞄到模型里估算出的背面隐藏板；仿真多板 UVL + 小陀螺用 nearest_facing
+# （在正面朝向相机的板里取最近一块），自转时参考轨迹在相邻板间平滑切换。
+# 实测（30s/场景，其余同配置）：nearly_facing 让自转 70%→97%、复合 1+4 63%→92%。
+aim_select: nearest_facing
 
 # 实车 2026-12-22 校准：
 #   1) mpc_max_iter: 50（ADMM 收敛，避免加速度超限 1.2 倍）

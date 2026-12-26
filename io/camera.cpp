@@ -39,7 +39,11 @@ Camera::Camera(const std::string & config_path)
     const std::string serial = yaml["serial"] && yaml["serial"].IsScalar()
                                  ? yaml["serial"].as<std::string>()
                                  : "";
-    camera_ = std::make_unique<Irayple>(exposure_ms, gain, serial, frame_rate);
+    const bool timestamp_compensation =
+      yaml["timestamp_latency_compensation"] &&
+      yaml["timestamp_latency_compensation"].as<bool>();
+    camera_ = std::make_unique<Irayple>(
+      exposure_ms, gain, serial, frame_rate, timestamp_compensation);
   }
 
   else {

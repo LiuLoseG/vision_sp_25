@@ -46,7 +46,12 @@ public:
   // gain       : 模拟增益（dB）
   // serial     : 相机序列号 / 自定义名 / cameraKey（"厂商:序列号"）；留空则取枚举到的第一台
   // frame_rate : 目标帧率（Hz）；<= 0 表示不改动相机当前帧率设置
-  Irayple(double exposure_ms, double gain, const std::string & serial, double frame_rate = 0.0);
+  // timestamp_compensation : true 时把帧时间戳从“PC 收到帧”回推到曝光中点
+  //   （减去 frameInfo.recvFrameTime 网络传输时间和 exposure/2），使 EKF 观测时间、
+  //   云台四元数插值与实际成像时刻一致，避免高速运动时多出 ~16ms 系统性滞后。
+  Irayple(
+    double exposure_ms, double gain, const std::string & serial, double frame_rate = 0.0,
+    bool timestamp_compensation = false);
   ~Irayple() override;
   void read(cv::Mat & img, std::chrono::steady_clock::time_point & timestamp) override;
 
@@ -61,6 +66,7 @@ private:
   double gain_;
   double frame_rate_;
   std::string serial_;
+  bool timestamp_compensation_ = false;
 
   // 以下三个指针/状态位只在 daemon 线程里改，capture 线程只读取 handle_ 并写 capturing_
   void * handle_ = nullptr;  // IMV_HANDLE（void*），避免在公共头文件里暴露厂商 SDK

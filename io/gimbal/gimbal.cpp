@@ -23,6 +23,11 @@ Gimbal::Gimbal(const std::string & config_path)
 {
   auto yaml = tools::load(config_path);
   auto com_port = tools::read<std::string>(yaml, "com_port");
+  if (yaml["mc02_pitch_inverted"] && yaml["mc02_pitch_inverted"].as<bool>()) {
+    mc02_pitch_inverted_ = true;
+    tools::logger()->warn(
+      "[Gimbal] mc02_pitch_inverted=true：发送前对 pitch/vel/acc 取反（适配未按协议取反的下位机固件）");
+  }
 
   try {
     serial_.setPort(com_port);
@@ -153,6 +158,13 @@ void Gimbal::send(
 {
   mc02::FromPcData data{};
   data.mode = control ? (fire ? 2 : 1) : 0;
+  // 协议约定 PC→MCU 控制 pitch 抬头为负；若下位机固件按 IMU roll（抬头为正）
+  // 直接使用该值，位置/前馈都需要取反，否则会越打越偏并顶到限位。
+  if (mc02_pitch_inverted_) {
+    pitch = -pitch;
+    pitch_vel = -pitch_vel;
+    pitch_acc = -pitch_acc;
+  }
   data.yaw = yaw;
   data.yaw_vel = yaw_vel;
   data.yaw_acc = yaw_acc;

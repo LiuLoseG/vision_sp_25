@@ -65,6 +65,9 @@ private:
 
   GimbalMode mode_ = GimbalMode::IDLE;
   GimbalState state_;
+  // 部分下位机固件（Flod_Gimbal 当前版本）把 PC 下发的 pitch 直接当作“抬头为正”
+  // 使用，与协议约定“控制 pitch 抬头为负”相反；为 true 时发送前对 pitch/vel/acc 取反。
+  bool mc02_pitch_inverted_ = false;
   tools::ThreadSafeQueue<std::tuple<Eigen::Quaterniond, std::chrono::steady_clock::time_point>>
     queue_{1000};
 

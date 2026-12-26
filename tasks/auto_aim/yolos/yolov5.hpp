@@ -1,6 +1,7 @@
 #ifndef AUTO_AIM__YOLOV5_HPP
 #define AUTO_AIM__YOLOV5_HPP
 
+#include <chrono>
 #include <list>
 #include <opencv2/opencv.hpp>
 #include <openvino/openvino.hpp>
@@ -20,10 +21,17 @@ public:
 
   std::list<Armor> detect(const cv::Mat & bgr_img, int frame_count) override;
 
+  void start_detect(const cv::Mat & bgr_img, int frame_count) override;
+  std::list<Armor> finish_detect(const cv::Mat & bgr_img, int frame_count) override;
+
   std::list<Armor> postprocess(
     double scale, cv::Mat & output, const cv::Mat & bgr_img, int frame_count) override;
 
 private:
+  bool pending_ = false;
+  double pending_scale_ = 1.0;
+  int pending_frame_ = -1;
+  std::chrono::steady_clock::time_point pending_prep_start_, pending_infer_start_;
   std::string device_, model_path_;
   std::string save_path_, debug_path_;
   bool debug_, use_roi_, use_traditional_;

@@ -1,6 +1,7 @@
 #include "yolov5.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <fmt/chrono.h>
 #include <yaml-cpp/yaml.h>
@@ -83,11 +84,19 @@ YOLOV5::YOLOV5(const std::string & config_path, bool debug)
 
 std::list<Armor> YOLOV5::detect(const cv::Mat & raw_img, int frame_count)
 {
+  start_detect(raw_img, frame_count);
+  return finish_detect(raw_img, frame_count);
+}
+
+void YOLOV5::start_detect(const cv::Mat & raw_img, int frame_count)
+{
+  pending_ = false;
   if (raw_img.empty()) {
     tools::logger()->warn("Empty img!, camera drop!");
-    return std::list<Armor>();
+    return;
   }
 
+  pending_prep_start_ = std::chrono::steady_clock::now();
   cv::Mat bgr_img;
   if (use_roi_) {
     if (roi_.width == -1) {  // -1 表示该维度不裁切
@@ -107,7 +116,7 @@ std::list<Armor> YOLOV5::detect(const cv::Mat & raw_img, int frame_count)
   auto h = static_cast<int>(bgr_img.rows * scale);
   auto w = static_cast<int>(bgr_img.cols * scale);
 
-  // preproces
+  // preprocess
   auto roi = cv::Rect(0, 0, w, h);
   if (input_img_.empty() || input_w_ != w || input_h_ != h) {
     input_img_ = cv::Mat(640, 640, CV_8UC3, cv::Scalar(0, 0, 0));
@@ -116,17 +125,55 @@ std::list<Armor> YOLOV5::detect(const cv::Mat & raw_img, int frame_count)
   }
   cv::resize(bgr_img, input_img_(roi), {w, h});
   ov::Tensor input_tensor(ov::element::u8, {1, 640, 640, 3}, input_img_.data);
+  pending_infer_start_ = std::chrono::steady_clock::now();
 
-  // infer
+  // 异步发起推理：调用方可在等待结果期间处理上一帧的跟踪/显示
   infer_request_.set_input_tensor(input_tensor);
-  infer_request_.infer();
+  infer_request_.start_async();
+
+  pending_scale_ = scale;
+  pending_frame_ = frame_count;
+  pending_ = true;
+}
+
+std::list<Armor> YOLOV5::finish_detect(const cv::Mat & raw_img, int frame_count)
+{
+  (void)frame_count;
+  if (!pending_) return {};
+  pending_ = false;
+
+  infer_request_.wait();
+  const auto t_infer_end = std::chrono::steady_clock::now();
 
   // postprocess
   auto output_tensor = infer_request_.get_output_tensor();
   auto output_shape = output_tensor.get_shape();
   cv::Mat output(output_shape[1], output_shape[2], CV_32F, output_tensor.data());
 
-  return parse(scale, output, raw_img, frame_count);
+  auto armors = parse(pending_scale_, output, raw_img, pending_frame_);
+
+  if (std::getenv("SP_PERF_LOG")) {
+    const auto t_end = std::chrono::steady_clock::now();
+    const auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
+    static double prep_sum = 0.0, infer_sum = 0.0, post_sum = 0.0;
+    static int n = 0;
+    static auto last_log = std::chrono::steady_clock::now();
+    prep_sum += ms(pending_infer_start_ - pending_prep_start_);
+    infer_sum += ms(t_infer_end - pending_infer_start_);
+    post_sum += ms(t_end - t_infer_end);
+    ++n;
+    const double dt = std::chrono::duration<double>(t_end - last_log).count();
+    if (dt >= 1.0) {
+      tools::logger()->info(
+        "[YOLO] prep {:.1f}ms infer {:.1f}ms post {:.1f}ms armors {}",
+        prep_sum / n, infer_sum / n, post_sum / n, armors.size());
+      prep_sum = infer_sum = post_sum = 0.0;
+      n = 0;
+      last_log = t_end;
+    }
+  }
+
+  return armors;
 }
 
 std::list<Armor> YOLOV5::parse(
