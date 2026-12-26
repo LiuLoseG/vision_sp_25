@@ -1,4 +1,4 @@
-# 新车独立配置（2026-12-25）。当前仅验证了只观测模式。
+# 新车独立配置（2026-12-25）。2026-12-26 已做不开火的小幅云台跟随测试。
 # 运行：
 #   ./build/standard_mpc configs/new_car_mpc.yaml
 #   ./build/auto_aim_debug_mpc configs/new_car_mpc.yaml --no-control=true
@@ -79,10 +79,9 @@ exposure_ms: 10.0
 gain: 1.0
 serial: "DG00851DAK00059"
 frame_rate: 92.0 # 千兆网口上限 92fps（实测约 86fps）；若丢包可降到 80
-# 时间戳补偿：把帧时间戳从“PC 收到帧”回推到曝光中点（减去 GigE 传输 recvFrameTime
-# ≈11ms 与半曝光 5ms），让 EKF 观测时间、云台四元数插值对齐真实成像时刻；
-# 否则高速目标/云台运动时会多出约 16ms 的系统性滞后（打转靶提前量偏小）。
-timestamp_latency_compensation: true
+# README §4.4 以 IMV_GetFrame 成功返回的主机时间为图像时间戳。
+# 网络传输计入下方固定延迟，不再回推到曝光中点。相机硬件 tick 仅用于测量校验。
+timestamp_latency_compensation: false
 
 #####-----tracker参数-----#####
 # 检测有间歇性漏帧时，5 帧连续命中几乎无法达成（日志中 detecting -> lost 大量
@@ -140,8 +139,28 @@ leaving_angle: 20 # degree
 decision_speed: 7 # rad/s
 # 瞄准板选择按 README 轨迹视角：每个预测时刻取距离云台最近的装甲板（默认，不设 aim_select），
 # 换板会在射击轨迹中提前出现，由 TinyMPC 按 max_yaw_acc 提前减速平滑过渡。
-high_speed_delay_time: 0.0 # s
-low_speed_delay_time: 0.0 # s
+# README §4.4 固定偏移 = 图像传输 + 下位机通信 + 云台控制。
+# 按 SWD 角度反馈估算，yaw 指令到反馈已含通信，2 / 3 Hz 等权折中。
+# 首轮 10.823 + (23.35 + 30.43) / 2 = 37.713 ms。动态计时到预测调用，开火延迟单列。
+# 按实际发令时间复核三组为 37.66 / 33.61 / 36.53 ms，保留首轮初值。
+# 两档依据目标自转速度划分，云台激励频率不能直接对应分档，暂用同一初值。
+high_speed_delay_time: 0.0377 # s
+low_speed_delay_time: 0.0377 # s
+
+# 2026-12-26 首轮分段记录，单位 ms。仅用于复核，程序不重复累加。
+# 见 docs/new_car_latency.md。控制项是小幅正弦跟随的等效相位滞后。
+latency_measurements_ms:
+  image_transfer_p50: 10.823
+  image_transfer_p95: 10.880
+  receive_to_decision_p50: 26.214
+  receive_to_decision_p95: 38.684
+  mpc_solve_p50: 0.424 # 整个 planner.plan 调用，含轨迹生成
+  usb_one_way_mean_estimate: 0.15 # 600 包，MCU 接收时间戳分辨率 1 ms
+  usb_swd_confirmation_p50: 0.512 # 含 SWD 读回的上界
+  command_to_yaw_2hz: 23.35
+  command_to_yaw_3hz: 30.43
+  yaw_control_mean_estimate: 26.74 # 已扣除 USB，包含反馈链路
+  fire_to_exit: null # 未开火，未测
 
 #####-----shooter参数-----#####
 # standard_mpc 用 planner 的 fire_thresh 控制开火，本节供非 MPC 程序（standard 等）使用
