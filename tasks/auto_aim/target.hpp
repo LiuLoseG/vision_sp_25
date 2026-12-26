@@ -92,6 +92,9 @@ private:
   int armor_num_;
   int switch_count_;
   int update_count_;
+  // 标称半径（配置的 four_armor_radius）。单板可见时 r 与旋转中心沿视线退化，
+  // EKF 观测噪声会把 r 越推越大，用它做上限约束。
+  double nominal_radius_ = 0.0;
 
   bool is_switch_, is_converged_;
 

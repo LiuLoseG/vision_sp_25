@@ -2,6 +2,8 @@
 #define AUTO_AIM__PLANNER_HPP
 
 #include <Eigen/Dense>
+#include <algorithm>
+#include <cmath>
 #include <list>
 #include <mutex>
 #include <optional>
@@ -53,6 +55,14 @@ private:
   double yaw_offset_;
   double pitch_offset_;
   double fire_thresh_;
+  // 开火延迟 t_fire（README 4.4）：开火命令发送到子弹出膛的时间，用于开火决策
+  // 查询 t+fire_delay_time 时刻“射击轨迹 vs 规划后轨迹”的误差。
+  double fire_delay_time_ = 0.02;
+  int fire_col_index() const
+  {
+    const int col = HALF_HORIZON + static_cast<int>(std::lround(fire_delay_time_ / DT));
+    return std::clamp(col, 0, HORIZON - 1);
+  }
   double low_speed_delay_time_, high_speed_delay_time_, decision_speed_;
   // 下位机上报弹速无效（<=10 或 >25，常见于固件写死 10.0 占位）时使用的回退弹速。
   double bullet_speed_fallback_ = 22.0;

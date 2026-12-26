@@ -19,6 +19,7 @@ Planner::Planner(const std::string & config_path)
   yaw_offset_ = tools::read<double>(yaml, "yaw_offset") / 57.3;
   pitch_offset_ = tools::read<double>(yaml, "pitch_offset") / 57.3;
   fire_thresh_ = tools::read<double>(yaml, "fire_thresh");
+  if (yaml["fire_delay_time"]) fire_delay_time_ = yaml["fire_delay_time"].as<double>();
   decision_speed_ = tools::read<double>(yaml, "decision_speed");
   high_speed_delay_time_ = tools::read<double>(yaml, "high_speed_delay_time");
   low_speed_delay_time_ = tools::read<double>(yaml, "low_speed_delay_time");
@@ -148,8 +149,7 @@ Plan Planner::plan(Target target, double bullet_speed)
   plan.pitch_vel = pitch_solver_->solution->x(1, HALF_HORIZON);
   plan.pitch_acc = pitch_solver_->solution->u(0, HALF_HORIZON);
 
-  auto shoot_offset_ = 2;
-  const int fire_col = HALF_HORIZON + shoot_offset_;
+  const int fire_col = fire_col_index();
   if (center_mode) {
     // 规划轨迹指向旋转中心，枪管指向与某块装甲板预测方位的角误差足够小才开火。
     const double plan_yaw_abs = tools::limit_rad(yaw_solver_->solution->x(0, fire_col) + yaw0);
@@ -255,7 +255,8 @@ Eigen::Vector4d Planner::aim_armor(const Target & target) const
 
   // README 4.2/4.4：yaw_target(t) 取距离云台最近的装甲板（4 装甲自转时即正面最靠近
   // 相机的那块）。未来换板会体现在射击轨迹 yaw_target(t + t_fly) 中，由 TinyMPC
-  // 按 max_yaw_acc 做“提前减速”过渡，而不是在换板瞬间跳变。
+  // 按 max_yaw_acc 做“提前减速”过渡，而不是在换板瞬间跳变；这正是规划器输出
+  // 速度/加速度前馈（云台实际跟随）的来源，不能改成只瞄 last_id 的单板轨迹。
   Eigen::Vector4d best = armor_xyza_list.front();
   double min_dist = best.head<2>().norm();
   bool found_facing = !aim_nearest_facing_;
@@ -317,7 +318,7 @@ Trajectory Planner::get_trajectory(
   auto yaw_pitch = get_aim(target);
 
   for (int i = 0; i < HORIZON; i++) {
-    if (aim_at_center && armor_aim_at_fire && i == HALF_HORIZON + 2) {
+    if (aim_at_center && armor_aim_at_fire && i == fire_col_index()) {
       *armor_aim_at_fire = aim(target, bullet_speed);
     }
 

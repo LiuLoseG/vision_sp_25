@@ -102,8 +102,10 @@ ekf_ca: false
 ekf_acc_var: 1
 ekf_omega_acc_var: 0.5
 ekf_jerk_var: 20
-# 允许半径自适应（单板原地自转时 r→0，真实多板整车自转时 r→车体半径）
-ekf_radius_var: 0.04
+# 半径先验方差：0.04 时 EKF 会把 r 漂到 0.42~0.46（比实际车体半径 0.2875 大很多，
+# 预测的其它装甲板会散到车体外）；半径过程噪声为 0（见 Target::predict），先验收紧后
+# r 基本锁定在 four_armor_radius 附近。
+ekf_radius_var: 0.001
 # 普通四装甲目标的旋转中心到装甲板中心距离，单位 m。
 # 当前靶车安装半径约为 0.2875 m，相邻装甲板中心距约为 0.4066 m。
 four_armor_radius: 0.2875
@@ -132,8 +134,8 @@ uvl:
 # MPC 规划器（standard_mpc / auto_aim_debug_mpc）会读取 yaw_offset / pitch_offset /
 # decision_speed / high_speed_delay_time / low_speed_delay_time；
 # comming_angle / leaving_angle 仅非 MPC 的 Aimer 使用。
-yaw_offset: 0 # degree，实车按弹着点微调（standard3 参考值 2）
-pitch_offset: 0 # degree，实车按弹着点微调（standard3 参考值 6.5）
+yaw_offset: 0.78 # degree，实车按弹着点微调（standard3 参考值 2）
+pitch_offset: -0.92 # degree，实车按弹着点微调（standard3 参考值 6.5）
 comming_angle: 55 # degree
 leaving_angle: 20 # degree
 decision_speed: 7 # rad/s
@@ -144,8 +146,8 @@ decision_speed: 7 # rad/s
 # 首轮 10.823 + (23.35 + 30.43) / 2 = 37.713 ms。动态计时到预测调用，开火延迟单列。
 # 按实际发令时间复核三组为 37.66 / 33.61 / 36.53 ms，保留首轮初值。
 # 两档依据目标自转速度划分，云台激励频率不能直接对应分档，暂用同一初值。
-high_speed_delay_time: 0.0377 # s
-low_speed_delay_time: 0.0377 # s
+high_speed_delay_time: 0.083 # s (0.053 + 30ms 互相关残余滞后)
+low_speed_delay_time: 0.083 # s (0.053 + 30ms 互相关残余滞后)
 
 # 2026-12-26 首轮分段记录，单位 ms。仅用于复核，程序不重复累加。
 # 见 docs/new_car_latency.md。控制项是小幅正弦跟随的等效相位滞后。
@@ -160,7 +162,7 @@ latency_measurements_ms:
   command_to_yaw_2hz: 23.35
   command_to_yaw_3hz: 30.43
   yaw_control_mean_estimate: 26.74 # 已扣除 USB，包含反馈链路
-  fire_to_exit: null # 未开火，未测
+  fire_to_exit: 115 # 未开火，未测
 
 #####-----shooter参数-----#####
 # standard_mpc 用 planner 的 fire_thresh 控制开火，本节供非 MPC 程序（standard 等）使用
@@ -203,6 +205,10 @@ mc02_pitch_inverted: true
 
 #####-----planner（MPC）参数-----#####
 fire_thresh: 0.0035
+# README §4.4 开火延迟 t_fire：开火命令发送 → 子弹出膛的时间。开火决策查询
+# t+fire_delay_time 时刻“射击轨迹 vs 规划后轨迹”的误差。新车取 0.12 s
+# （latency_measurements_ms.fire_to_exit = 115 ms，见 docs/new_car_latency.md）。
+fire_delay_time: 0.12
 # 下位机 Flod_Gimbal 目前固定上报 bullet_speed=10.0（占位值，实际弹速约 15~20 m/s）。
 # Planner 把 <=10 或 >25 视为无效，使用本回退弹速（飞行时间/重力补偿/提前量）。
 # 实际弹速标定后也可以把下位机 robot_decision.cpp 改成真实值，届时本项不生效。
@@ -223,7 +229,10 @@ spin_fire_thresh: 0.06
 
 max_yaw_acc: 20
 Q_yaw: [9.0e+6, 0]
-R_yaw: [100]
+# R_yaw 100→10（2026-12-26）：原 100 时 MPC 过度平滑、云台几乎不动。
+# 实测 10 时 plan-target p50 0.78°→0.26°、gimbal-target <1° 重合度 37→44~49%，
+# plan_yaw_acc p95≈16 仍 < max_yaw_acc 20。
+R_yaw: [10]
 
 max_pitch_acc: 100
 Q_pitch: [9.0e+6, 0]

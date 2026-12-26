@@ -21,6 +21,7 @@ Target::Target(
   last_id(0),
   update_count_(0),
   armor_num_(armor_num),
+  nominal_radius_(radius),
   t_(t),
   is_switch_(false),
   is_converged_(false),
@@ -56,7 +57,8 @@ Target::Target(
   ekf_ = tools::ExtendedKalmanFilter(x0, P0, x_add);  //初始化滤波器（预测量、预测量协方差）
 }
 
-Target::Target(double x, double vyaw, double radius, double h) : armor_num_(4)
+Target::Target(double x, double vyaw, double radius, double h)
+: armor_num_(4), nominal_radius_(radius)
 {
   Eigen::VectorXd x0{{x, 0, 0, 0, 0, 0, 0, vyaw, radius, 0, h, 0, 0}};
   Eigen::VectorXd P0_dig{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
@@ -172,10 +174,20 @@ void Target::clamp_state()
   // 半径：物理上 0~50cm（前哨站/基地固定较大半径；普通目标允许缩到 0：
   // 单块静止装甲板原地自转时，正确模型是 r=0，否则中心会绕着装甲板转圈）。
   const double MIN_R = (name == ArmorName::outpost || name == ArmorName::base) ? 0.05 : 0.0;
-  constexpr double MAX_R = 0.5;
-  ekf_.x[8] = std::clamp(ekf_.x[8], MIN_R, MAX_R);
+  double r_lo = MIN_R, r_hi = 0.5;
+  // 4 装甲普通目标：车体安装半径是已知量（配置 four_armor_radius，靶车 0.2875m）。
+  // 单板可见时 r 与旋转中心沿视线方向退化，观测噪声会把 r 推大（0.29→0.47）或推小，
+  // 模型预测的其它装甲板就落到车体外、瞄准/射击跟着偏；这里把 r 和 r+l 约束在
+  // 标称半径附近（±5%）。
+  if (
+    armor_num_ == 4 && name != ArmorName::outpost && name != ArmorName::base &&
+    nominal_radius_ > 0.0) {
+    r_lo = nominal_radius_ * 0.95;
+    r_hi = nominal_radius_ * 1.05;
+  }
+  ekf_.x[8] = std::clamp(ekf_.x[8], r_lo, r_hi);
   // l = r2 - r1：保证 r2 = r + l 也在合法区间
-  ekf_.x[9] = std::clamp(ekf_.x[9], MIN_R - ekf_.x[8], MAX_R - ekf_.x[8]);
+  ekf_.x[9] = std::clamp(ekf_.x[9], r_lo - ekf_.x[8], r_hi - ekf_.x[8]);
   // h：两块装甲板高度差
   ekf_.x[10] = std::clamp(ekf_.x[10], -0.5, 0.5);
   // 角速度：规则限制内（前哨站另有 2.51 的硬约束）
